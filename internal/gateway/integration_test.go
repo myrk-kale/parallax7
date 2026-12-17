@@ -71,7 +71,7 @@ func TestGatewayHTTPPassthrough(t *testing.T) {
 			defer upstream.Close()
 
 			target, _ := url.Parse(upstream.URL + "/base")
-			server := httptest.NewServer(gateway.New(map[string]*url.URL{tc.route: target}))
+			server := httptest.NewServer(gateway.New(map[string]*url.URL{tc.route: target}, nil))
 			defer server.Close()
 			req, _ := http.NewRequest(http.MethodPost, server.URL+"/"+tc.route+tc.path, strings.NewReader(tc.body))
 			req.Header.Set("X-Request-ID", "req-test")
@@ -103,7 +103,7 @@ func TestGatewayStreamsSSEIncrementally(t *testing.T) {
 	}))
 	defer upstream.Close()
 	target, _ := url.Parse(upstream.URL)
-	server := httptest.NewServer(gateway.New(map[string]*url.URL{"anthropic": target}))
+	server := httptest.NewServer(gateway.New(map[string]*url.URL{"anthropic": target}, nil))
 	defer server.Close()
 	defer close(release)
 
@@ -153,7 +153,7 @@ func TestGatewayWebSocketDuplex(t *testing.T) {
 	}))
 	defer upstream.Close()
 	target, _ := url.Parse(upstream.URL)
-	server := httptest.NewServer(gateway.New(map[string]*url.URL{"chatgpt": target}))
+	server := httptest.NewServer(gateway.New(map[string]*url.URL{"chatgpt": target}, nil))
 	defer server.Close()
 
 	conn, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))

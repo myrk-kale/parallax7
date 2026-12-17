@@ -29,7 +29,7 @@ func TestRoutesAndPreservesRequestTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway := New(map[string]*url.URL{"openai": target})
+	gateway := New(map[string]*url.URL{"openai": target}, nil)
 	request := httptest.NewRequest(http.MethodPost, "/openai/chat%2Fcompletions?x=1;y=2&x=3", strings.NewReader("raw payload"))
 	response := httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -84,7 +84,7 @@ func TestRouterRejectsUnknownAndConnect(t *testing.T) {
 
 func TestUpstreamErrorsAreSafe502(t *testing.T) {
 	target, _ := url.Parse("http://127.0.0.1:1")
-	gateway := New(map[string]*url.URL{"openai": target})
+	gateway := New(map[string]*url.URL{"openai": target}, nil)
 	response := httptest.NewRecorder()
 	gateway.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/openai/", nil))
 	if response.Code != http.StatusBadGateway {

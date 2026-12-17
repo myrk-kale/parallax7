@@ -1,6 +1,6 @@
 # parallax7
 
-parallax7 is a small local HTTP gateway for supported AI CLIs. It routes requests by a fixed path prefix to configured OpenAI, Anthropic, ChatGPT, Gemini, OpenCode, xAI, or Grok upstreams. It forwards client credentials to the selected upstream without inspecting request or response payloads.
+parallax7 is a small local HTTP gateway for supported AI CLIs. It routes requests by a fixed path prefix to configured OpenAI, Anthropic, ChatGPT, Gemini, OpenCode, xAI, or Grok upstreams. It forwards client credentials to the selected upstream without inspecting request or response payloads. Optional [WebAssembly extensions](docs/extensions.md) can observe, change or block requests, responses, SSE events and WebSocket messages.
 
 ## Install
 
@@ -12,7 +12,7 @@ To run from source, install Go 1.26 or later and start the gateway from a checko
 go run ./cmd/parallax7
 ```
 
-The gateway listens only on `127.0.0.1:7878` by default. Choose another port with `-port`:
+The gateway listens only on `127.0.0.1:7878` by default. Choose another port with `-port`, or `-port 0` to let the system pick a free one:
 
 ```sh
 parallax7 -port 8787
@@ -119,9 +119,19 @@ Keep the value of `XAI_API_KEY` in your environment or secret manager. The gatew
 
 The gateway passes streaming SSE and WebSocket connections through to the selected upstream.
 
+## Extensions
+
+An application that starts parallax7 can pass a configuration that loads WebAssembly modules:
+
+```sh
+parallax7 -config parallax7.json
+```
+
+Modules run in a sandbox inside the gateway and can be written in any language that compiles to WebAssembly and follows the [extension contract](docs/extensions.md). They can edit headers and JSON bodies, rewrite, drop or emit SSE events, NDJSON lines and WebSocket messages, and block a request with a status and body of their choice. The configuration decides which routes each module sees, what it may read or change, and what happens when it fails. Modules never receive credentials. Routes without a matching module keep the direct path.
+
 ## Scope and privacy
 
-parallax7 forwards HTTP requests only for the configured inference routes. It does not intercept client login, telemetry, or other client traffic. It does not log or store request bodies or credentials. Traffic between a local client and parallax7 uses plaintext HTTP on loopback. The gateway uses HTTPS to its fixed upstream services. Treat the local machine and other processes running under your account as trusted.
+parallax7 forwards HTTP requests only for the configured inference routes. It does not intercept client login, telemetry, or other client traffic. It does not log or store request bodies or credentials. Extensions see only the data their permissions grant, without credential headers or credential query values. Traffic between a local client and parallax7 uses plaintext HTTP on loopback. The gateway uses HTTPS to its fixed upstream services. Treat the local machine and other processes running under your account as trusted.
 
 ## Development
 
@@ -132,9 +142,15 @@ go test -race ./...
 go build ./...
 ```
 
-The implementation is intentionally small: `cmd/parallax7` defines the fixed upstreams and local HTTP server. `internal/gateway` strips the route prefix and forwards requests with Go's standard reverse proxy.
+`cmd/parallax7` defines the fixed upstreams and the local HTTP server. `internal/gateway` strips the route prefix and forwards requests with Go's standard reverse proxy, sending requests that match an extension through the extension pipeline. `internal/extension` orders hooks and applies their results, `internal/stream` frames SSE, NDJSON and WebSocket traffic, `internal/wasm` runs modules with [wazero](https://wazero.io), and `internal/config` loads the configuration.
 
-Optional CLI tests use isolated local mock servers, verify the expected authentication headers, and do not make model calls. Each CLI test skips independently when its CLI is not installed:
+Tests build a Go test module for `wasip1`, so they need only the Go toolchain. Fuzz targets cover the stream codecs, result handling and configuration parsing:
+
+```sh
+go test ./internal/stream -run '^$' -fuzz FuzzSSESplit -fuzztime 60s
+```
+
+Optional CLI tests use isolated local mock servers, verify the expected authentication headers, and do not make model calls. Each harness runs once on the direct path and once through a WebAssembly extension. Claude Code and Codex also print a streamed answer that a module rewrote. Each CLI test skips independently when its CLI is not installed:
 
 ```sh
 go test -tags cli -count=1 -run TestCLI ./internal/gateway
