@@ -24,6 +24,10 @@ func targets() map[string]*url.URL {
 		"openai":    mustURL("https://api.openai.com"),
 		"anthropic": mustURL("https://api.anthropic.com"),
 		"chatgpt":   mustURL("https://chatgpt.com"),
+		"gemini":    mustURL("https://generativelanguage.googleapis.com"),
+		"opencode":  mustURL("https://opencode.ai"),
+		"grok":      mustURL("https://cli-chat-proxy.grok.com"),
+		"xai":       mustURL("https://api.x.ai"),
 	}
 }
 

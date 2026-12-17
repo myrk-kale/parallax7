@@ -31,6 +31,21 @@ func TestGatewayHTTPPassthrough(t *testing.T) {
 		{"chatgpt codex responses", "chatgpt", "/backend-api/codex/responses?stream=true", `{"model":"gpt-test"}`, map[string]string{
 			"Authorization": "Bearer oauth-token", "ChatGPT-Account-ID": "account-test",
 		}},
+		{"gemini generate content", "gemini", "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse", `{"contents":[]}`, map[string]string{
+			"x-goog-api-key": "gemini-key",
+		}},
+		{"opencode go inference", "opencode", "/inference/go/openai/v1/chat/completions", `{"model":"kimi-k3"}`, map[string]string{
+			"Authorization": "Bearer opencode-key", "x-opencode-session": "session-test",
+		}},
+		{"opencode inference", "opencode", "/inference/openai/v1/chat/completions", `{"model":"big-pickle"}`, map[string]string{
+			"Authorization": "Bearer opencode-key", "x-opencode-session": "session-test",
+		}},
+		{"grok chat completions", "grok", "/v1/chat/completions", `{"model":"grok-test"}`, map[string]string{
+			"Authorization": "Bearer grok-key",
+		}},
+		{"xai responses", "xai", "/v1/responses", `{"model":"grok-4.6"}`, map[string]string{
+			"Authorization": "Bearer xai-key",
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

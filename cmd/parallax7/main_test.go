@@ -9,6 +9,10 @@ func TestTargets(t *testing.T) {
 		"openai":    "https://api.openai.com",
 		"anthropic": "https://api.anthropic.com",
 		"chatgpt":   "https://chatgpt.com",
+		"gemini":    "https://generativelanguage.googleapis.com",
+		"opencode":  "https://opencode.ai",
+		"grok":      "https://cli-chat-proxy.grok.com",
+		"xai":       "https://api.x.ai",
 	}
 	got := targets()
 	if len(got) != len(want) {

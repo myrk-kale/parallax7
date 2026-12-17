@@ -1,10 +1,12 @@
 # parallax7
 
-parallax7 is a small local HTTP gateway that routes requests to fixed OpenAI, Anthropic, and ChatGPT upstreams. It lets supported CLI clients send inference requests through a loopback URL while keeping their normal credentials in the client.
+parallax7 is a small local HTTP gateway for supported AI CLIs. It routes requests by a fixed path prefix to configured OpenAI, Anthropic, ChatGPT, Gemini, OpenCode, xAI, or Grok upstreams. It forwards client credentials to the selected upstream without inspecting request or response payloads.
 
 ## Install
 
-Download the ZIP for your OS and architecture from the [GitHub Releases](https://github.com/myrk-kale/parallax7/releases) page, then extract and run the binary. Or install Go 1.26+ and run from a checkout:
+Download a binary for your OS and architecture from the [GitHub Releases](https://github.com/myrk-kale/parallax7/releases) page, then extract and run it. OpenCode, Grok Build, and Antigravity support requires v0.2.0 or later.
+
+To run from source, install Go 1.26 or later and start the gateway from a checkout:
 
 ```sh
 go run ./cmd/parallax7
@@ -22,13 +24,13 @@ Run parallax7 in one terminal, then start your client in another. Routes use the
 
 ### Claude Code
 
-For Claude Code, set `ANTHROPIC_BASE_URL` for that command:
+Set `ANTHROPIC_BASE_URL` for that command:
 
 ```sh
 ANTHROPIC_BASE_URL=http://127.0.0.1:7878/anthropic claude
 ```
 
-This keeps Claude Code's normal login and subscription flow. If you use API key authentication instead, set the key through Claude Code's supported environment variable or credential flow; do not put it in a parallax7 URL or config file. See [Claude Code's gateway and subscription documentation](https://code.claude.com/docs/en/llm-gateway#subscriptions-and-gateways).
+Use Claude Code's supported login or API key credential flow. Do not put credentials in a parallax7 URL or config file. See [Claude Code's gateway and subscription documentation](https://code.claude.com/docs/en/llm-gateway#subscriptions-and-gateways).
 
 ### Codex with ChatGPT login
 
@@ -46,13 +48,80 @@ For the OpenAI API, log in with `codex login --with-api-key`, then point Codex a
 codex -c 'openai_base_url="http://127.0.0.1:7878/openai/v1"'
 ```
 
-Do not mix ChatGPT login with API key credentials. Do not save credentials in shell scripts, URLs, or parallax7 configuration. The gateway forwards request authorization headers to the selected upstream.
+Do not mix ChatGPT login with API key credentials or store credentials in shell scripts, URLs, or parallax7 configuration.
+
+### Antigravity CLI
+
+Set `GOOGLE_GEMINI_BASE_URL` to the Gemini route and select the Gemini provider:
+
+```sh
+GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:7878/gemini \
+  agy --settings '{"modelProvider":"gemini"}'
+```
+
+Provide `GEMINI_API_KEY` through your existing environment or secret manager. This route uses Gemini API billing and credentials, not a Google Antigravity subscription.
+
+### OpenCode 2.5.1
+
+Set the provider base URLs in `opencode.json`:
+
+```json
+{
+  "providers": {
+    "opencode": {
+      "settings": {
+        "baseURL": "http://127.0.0.1:7878/opencode/inference/openai/v1"
+      }
+    },
+    "opencode-go": {
+      "settings": {
+        "baseURL": "http://127.0.0.1:7878/opencode/inference/go/openai/v1"
+      }
+    }
+  }
+}
+```
+
+Set `OPENCODE_API_KEY` through your environment or secret manager, then run the model whose provider has the corresponding URL:
+
+```sh
+opencode run --model opencode/big-pickle "Reply with one word."
+opencode run --model opencode-go/kimi-k3 "Reply with one word."
+```
+
+The gateway routes chat completions requests from these selected models to `opencode.ai`. Other models and auxiliary requests may use different endpoints.
+
+### Grok Build
+
+Set `GROK_CLI_CHAT_PROXY_BASE_URL` to Grok's `/v1` route for managed chat-proxy traffic:
+
+```sh
+GROK_CLI_CHAT_PROXY_BASE_URL=http://127.0.0.1:7878/grok/v1 grok
+```
+
+This variable redirects only chat-proxy traffic. It does not redirect requests authenticated with `XAI_API_KEY`. To route xAI API-key requests, configure a custom model in `~/.grok/config.toml`:
+
+```toml
+[model.parallax]
+model = "grok-4.6"
+base_url = "http://127.0.0.1:7878/xai/v1"
+env_key = "XAI_API_KEY"
+api_backend = "responses"
+```
+
+Then select it when starting Grok Build:
+
+```sh
+grok --model parallax
+```
+
+Keep the value of `XAI_API_KEY` in your environment or secret manager. The gateway forwards its bearer authorization to the fixed `api.x.ai` upstream. The custom model routes requests for the selected model. Auxiliary requests such as model catalog or title calls may bypass it.
 
 The gateway passes streaming SSE and WebSocket connections through to the selected upstream.
 
 ## Scope and privacy
 
-parallax7 proxies inference HTTP requests only. It does not intercept client login, telemetry, or other client traffic. It does not log or store request bodies or credentials. Traffic between a local client and parallax7 uses plaintext HTTP on loopback; the gateway uses HTTPS to its fixed upstream services. Treat the local machine and other processes running under your account as trusted.
+parallax7 forwards HTTP requests only for the configured inference routes. It does not intercept client login, telemetry, or other client traffic. It does not log or store request bodies or credentials. Traffic between a local client and parallax7 uses plaintext HTTP on loopback. The gateway uses HTTPS to its fixed upstream services. Treat the local machine and other processes running under your account as trusted.
 
 ## Development
 
@@ -63,10 +132,10 @@ go test -race ./...
 go build ./...
 ```
 
-The implementation is intentionally small: `cmd/parallax7` defines the fixed upstreams and local HTTP server; `internal/gateway` strips the route prefix and forwards the request with Go's standard reverse proxy.
+The implementation is intentionally small: `cmd/parallax7` defines the fixed upstreams and local HTTP server. `internal/gateway` strips the route prefix and forwards requests with Go's standard reverse proxy.
 
-Optional live CLI tests use keyless local mocks, but require both `claude` and `codex` installed:
+Optional CLI tests use isolated local mock servers, verify the expected authentication headers, and do not make model calls. Each CLI test skips independently when its CLI is not installed:
 
 ```sh
-go test -tags cli -run TestCLI ./internal/gateway
+go test -tags cli -count=1 -run TestCLI ./internal/gateway
 ```
