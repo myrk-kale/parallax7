@@ -19,11 +19,13 @@
 
 ## Quick start
 
-**1. Install the gateway.** [Download the latest ZIP](https://github.com/myrk-kale/parallax7/releases/latest) for macOS or Linux (arm64 or amd64), or Windows (amd64). Check the archive against the release's `SHA256SUMS`, extract it and put the executable on your `PATH`. If you have Go 1.26 or newer, you can install from source instead.
+**1. Install the gateway.** On macOS or Linux with Homebrew, use the [Kale tap](https://github.com/myrk-kale/homebrew-tap).
 
 ```sh
-go install github.com/myrk-kale/parallax7/cmd/parallax7@latest
+brew install myrk-kale/tap/parallax7
 ```
+
+For Linux distribution packages, see [Install on Linux](#install-on-linux). You can also [download a ZIP](https://github.com/myrk-kale/parallax7/releases/latest) for macOS or Linux (arm64 or amd64), or Windows (amd64). Check it against `SHA256SUMS`, extract it and put the executable on your `PATH`. With Go 1.26 or newer, run `go install github.com/myrk-kale/parallax7/cmd/parallax7@latest`.
 
 **2. Start the server.** The default address is `http://127.0.0.1:7878`. You can start without a configuration file.
 
@@ -50,6 +52,27 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:7878/anthropic claude
 ```
 
 Send a prompt. When the request finishes, look for `POST /anthropic` in the watcher. Normal provider usage and billing apply. [See the other clients below](#connect-a-client).
+
+## Install on Linux
+
+Download the [installer](packaging/install.sh) from GitHub Releases and review it before running it. It detects x86-64 or ARM64, downloads the matching package, verifies its SHA-256 checksum and calls the package manager you choose. Only the installation step needs root or `sudo`.
+
+```sh
+curl -fL https://github.com/myrk-kale/parallax7/releases/latest/download/install.sh -o install.sh
+cat install.sh
+```
+
+| Distribution | Command | Package |
+| --- | --- | --- |
+| Debian, Ubuntu, Linux Mint | `sh install.sh apt` | `.deb` |
+| Fedora, RHEL, Rocky Linux | `sh install.sh dnf` | `.rpm` |
+| openSUSE | `sh install.sh zypper` | `.rpm` |
+| Arch Linux | `sh install.sh pacman` | `.pkg.tar.zst` |
+| Alpine Linux | `sh install.sh apk` | `.apk` |
+
+On Alpine you can download the script with `wget -O install.sh https://github.com/myrk-kale/parallax7/releases/latest/download/install.sh`. Packages are unsigned. Alpine requires `--allow-untrusted` for the verified local file. The checksum comes from the same release and protects against file corruption. Review any package trust prompts before accepting.
+
+Prefer a manual install? Download the package from [GitHub Releases](https://github.com/myrk-kale/parallax7/releases/latest) and compare its SHA-256 digest with the release manifest (`SHA256SUMS-linux` for v0.4.0). Install it as a local file with your package manager. The package installs `/usr/bin/parallax7`. It adds no repository or background service. To upgrade, repeat the installation with the latest release. To remove it, uninstall `parallax7` with the same manager.
 
 ## Why run a gateway?
 

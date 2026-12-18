@@ -100,10 +100,11 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           dist="$RUNNER_TEMP/dist"
+          sed "s/:-v0.4.0}/:-$TAG}/" packaging/install.sh > "$dist/install.sh"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            (cd "$dist" && sha256sum *.deb *.rpm *.apk *.pkg.tar.zst > SHA256SUMS-linux)
-            gh release upload "$TAG" "$dist"/*.{deb,rpm,apk,pkg.tar.zst} "$dist/SHA256SUMS-linux"
+            (cd "$dist" && sha256sum install.sh *.deb *.rpm *.apk *.pkg.tar.zst > SHA256SUMS-linux)
+            gh release upload "$TAG" "$dist"/install.sh "$dist"/*.{deb,rpm,apk,pkg.tar.zst} "$dist/SHA256SUMS-linux"
           else
-            (cd "$dist" && sha256sum *.zip *.deb *.rpm *.apk *.pkg.tar.zst > SHA256SUMS)
+            (cd "$dist" && sha256sum install.sh *.zip *.deb *.rpm *.apk *.pkg.tar.zst > SHA256SUMS)
             gh release create "$TAG" "$dist"/* --verify-tag --generate-notes
           fi
