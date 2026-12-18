@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://parallax7.dev/schemas/wasm-contract-v1.json",
+  "title": "parallax7 Wasm hook envelope v1",
+  "oneOf": [
+    { "$ref": "#/$defs/input" },
+    { "$ref": "#/$defs/result" }
+  ],
+  "$defs": {
+    "body": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"text":{"type":"string"},"json":{},"base64":{"type":"string","contentEncoding":"base64"}},
+      "oneOf": [{"required":["text"]},{"required":["json"]},{"required":["base64"]}]
+    },
+    "input": {
+      "type":"object", "additionalProperties":false,
+      "required":["contract","hook","id","route"],
+      "properties": {
+        "contract":{"const":1}, "hook":{"enum":["onRequest","onRequestBody","onUpgrade","beforeSend","onResponse","onResponseBody","onMessage","onStreamEnd","onError","onComplete","onClose"]},
+        "id":{"type":"string"}, "route":{"type":"string"}, "request":{"$ref":"#/$defs/request"}, "response":{"$ref":"#/$defs/response"}, "message":{"$ref":"#/$defs/message"}, "error":{"$ref":"#/$defs/error"}, "outcome":{"$ref":"#/$defs/outcome"}, "state":{"type":"string"}
+      }
+    },
+    "result": {
+      "type":"object", "additionalProperties":false,
+      "properties": {
+        "op":{"enum":["continue","replace","patch","respond","drop","emit","abort"]}, "status":{"type":"integer","minimum":100,"maximum":599}, "headers":{"$ref":"#/$defs/headers"}, "removeHeaders":{"type":"array","items":{"type":"string"}}, "body":{"$ref":"#/$defs/body"}, "patch":{"type":"array"}, "message":{"$ref":"#/$defs/message"}, "messages":{"type":"array","items":{"$ref":"#/$defs/message"}}, "reason":{"type":"string"}, "state":{"type":"string"}
+      }, "required":["op"]
+    },
+    "headers":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}},
+    "request":{"type":"object","additionalProperties":false,"required":["method","path","headers"],"properties":{"method":{"type":"string"},"path":{"type":"string"},"query":{"type":"string"},"headers":{"$ref":"#/$defs/headers"},"body":{"$ref":"#/$defs/body"}}},
+    "response":{"type":"object","additionalProperties":false,"required":["status","headers"],"properties":{"status":{"type":"integer","minimum":100,"maximum":599},"headers":{"$ref":"#/$defs/headers"},"body":{"$ref":"#/$defs/body"}}},
+    "message":{"type":"object","additionalProperties":false,"properties":{"direction":{"enum":["request","response"]},"framing":{"enum":["sse","ndjson","websocket","chunk"]},"seq":{"type":"integer","minimum":0},"data":{"$ref":"#/$defs/body"},"sse":{"$ref":"#/$defs/sse"},"websocket":{"$ref":"#/$defs/websocket"}}},
+    "sse":{"type":"object","additionalProperties":false,"properties":{"event":{"type":"string"},"id":{"type":"string"},"retry":{"type":"integer"}}},
+    "websocket":{"type":"object","additionalProperties":false,"required":["type"],"properties":{"type":{"enum":["text","binary"]}}},
+    "error":{"type":"object","additionalProperties":false,"required":["kind","message"],"properties":{"kind":{"type":"string"},"message":{"type":"string"},"extension":{"type":"string"}}},
+    "outcome":{"type":"object","additionalProperties":false,"required":["reason","durationMs"],"properties":{"status":{"type":"integer"},"origin":{"enum":["upstream","extension","gateway"]},"reason":{"enum":["complete","failed","canceled","aborted"]},"durationMs":{"type":"integer"}}}
+  }
+}

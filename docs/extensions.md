@@ -23,7 +23,6 @@ parallax7 -config parallax7.json
       "match": { "routes": ["openai", "chatgpt"] },
       "hooks": ["beforeSend"],
       "permissions": ["request.body.read", "respond"],
-      "config": { "allowed": ["gpt-5.5"] },
       "limits": { "timeoutMs": 300 }
     },
     {
@@ -55,6 +54,14 @@ With `"port": 0` the system picks a free port. The gateway writes `{"address","u
 | `limits.timeoutMs` | Deadline of one hook call | 1000 |
 | `limits.memoryMiB` | Linear memory cap per instance | 128 |
 | `limits.instances` | Instances running calls at the same time | 4 |
+
+### Diagnostics
+
+With a configuration loaded, `-metrics 30s` logs cumulative counters per module to stderr every 30 seconds. The minimum interval is one second. Zero (default) disables reporting. Calls include pool wait time. Errors include saturation. Aborts count returned `abort` operations. Byte counts measure serialized input and copied output envelopes. Pool usage is a snapshot of occupied slots and capacity.
+
+Guest WASI stderr is discarded by default. Use `-wasm-debug` for trusted modules only. Each module can write up to 50 times per second, capped at 1 KiB per write. Output may contain sensitive data. The existing `parallax.log` import works independently.
+
+See the [envelope schema](wasm-contract.schema.json), [benchmarks](benchmarks.md) and [stress tests](stress.md).
 
 ## Hooks
 
@@ -166,7 +173,7 @@ Modules are sandboxed, but they still see whatever their permissions grant and c
 
 ## Example in Go
 
-Go 1.24 or later builds modules with the standard toolchain:
+Save this example as `access.go` and build it with Go 1.24 or later. The model check lives in the guest code.
 
 ```go
 package main
@@ -215,7 +222,7 @@ func ptr(b []byte) uint32 {
 ```
 
 ```sh
-GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o access.wasm .
+GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o access.wasm access.go
 ```
 
 Rust (`cdylib` for `wasm32-wasip1`), Zig, C, AssemblyScript and other languages work the same way: export the functions above and read and write JSON in linear memory. [internal/wasmtest/testdata/guest](../internal/wasmtest/testdata/guest/main.go) is the module the gateway tests use, with every hook implemented.

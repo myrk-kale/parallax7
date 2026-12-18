@@ -36,10 +36,13 @@ func (rt *routeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case rt.inflight <- struct{}{}:
 		defer func() { <-rt.inflight }()
 	default:
-		http.Error(w, "gateway saturated", http.StatusServiceUnavailable)
+		writeLocalError(w, rt.name, http.StatusServiceUnavailable, "gateway saturated")
 		return
 	}
 	ex := &exchange{route: rt, x: rt.plan.Begin(rt.name, parts), w: &recorder{ResponseWriter: w}, r: r}
+	if access, ok := w.(*accessWriter); ok {
+		access.exchange = ex.x
+	}
 	ex.serve()
 }
 
@@ -74,7 +77,7 @@ func (e *exchange) serve() {
 	if !e.prepare() {
 		return
 	}
-	proxy := newProxy(e.route.target, e.route.transport)
+	proxy := newProxy(e.route.name, e.route.target, e.route.transport)
 	proxy.FlushInterval = -1
 	proxy.ModifyResponse = e.modifyResponse
 	proxy.ErrorHandler = e.upstreamError
@@ -220,7 +223,7 @@ func (e *exchange) fail(f *extension.Failure) {
 			msg = fmt.Sprintf("extension %q failed", f.Extension)
 		}
 	}
-	http.Error(e.w, msg, f.Status)
+	writeLocalError(e.w, e.route.name, f.Status, msg)
 }
 
 func (e *exchange) upstreamError(w http.ResponseWriter, r *http.Request, err error) {
@@ -242,7 +245,7 @@ func (e *exchange) upstreamError(w http.ResponseWriter, r *http.Request, err err
 		e.reply(reply)
 		return
 	}
-	http.Error(w, "upstream unavailable", http.StatusBadGateway)
+	writeLocalError(w, e.route.name, http.StatusBadGateway, "upstream unavailable")
 }
 
 func (e *exchange) modifyResponse(res *http.Response) error {

@@ -3,6 +3,7 @@ package gateway
 import (
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -14,6 +15,11 @@ import (
 // New returns an HTTP handler routing requests to fixed upstream targets.
 // A nil plan keeps every route on the direct pass-through path.
 func New(targets map[string]*url.URL, plan *extension.Plan) http.Handler {
+	return NewLogged(targets, plan, nil)
+}
+
+// NewLogged adds one access record per request when logger is set.
+func NewLogged(targets map[string]*url.URL, plan *extension.Plan, logger *slog.Logger) http.Handler {
 	backends := make(map[string]http.Handler, len(targets))
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableCompression = true
@@ -27,17 +33,21 @@ func New(targets map[string]*url.URL, plan *extension.Plan) http.Handler {
 			continue
 		}
 		upstream := *target
-		direct := newProxy(&upstream, transport)
+		direct := newProxy(name, &upstream, transport)
 		var handler http.Handler = direct
 		if plan != nil {
 			handler = &routeHandler{name: name, target: &upstream, transport: transport, plan: plan, direct: direct, inflight: inflight}
 		}
 		backends[name] = http.StripPrefix("/"+name, handler)
 	}
-	return newRouter(backends)
+	router := newRouter(backends)
+	if logger == nil {
+		return router
+	}
+	return accessLog(router, backends, logger)
 }
 
-func newProxy(upstream *url.URL, transport http.RoundTripper) *httputil.ReverseProxy {
+func newProxy(route string, upstream *url.URL, transport http.RoundTripper) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Rewrite: func(req *httputil.ProxyRequest) {
 			query := req.In.URL.RawQuery
@@ -47,7 +57,7 @@ func newProxy(upstream *url.URL, transport http.RoundTripper) *httputil.ReverseP
 		Transport: transport,
 		ErrorLog:  log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			http.Error(w, "upstream unavailable", http.StatusBadGateway)
+			writeLocalError(w, route, http.StatusBadGateway, "upstream unavailable")
 		},
 	}
 }

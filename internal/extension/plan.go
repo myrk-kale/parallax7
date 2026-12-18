@@ -54,12 +54,6 @@ func (e *Extension) readsResponseContent() bool {
 		e.has(OnResponse)
 }
 
-// readsContent reports whether the extension inspects any body or message.
-func (e *Extension) readsContent() bool {
-	return e.can(RequestBodyRead) || e.can(ResponseBodyRead) ||
-		e.can(RequestMessagesRead) || e.can(ResponseMessagesRead)
-}
-
 // Limits bound the data an exchange may hold.
 type Limits struct {
 	BodyBytes    int64

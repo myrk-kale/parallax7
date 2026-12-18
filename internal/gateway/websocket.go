@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/myrk-kale/parallax7/internal/extension"
 	"github.com/myrk-kale/parallax7/internal/stream"
@@ -44,6 +45,8 @@ type webSocketConn struct {
 	closeMu     sync.Mutex
 	closed      bool
 	clientClose []byte
+	closeTimer  *time.Timer
+	closeOnce   sync.Once
 }
 
 func newWebSocketConn(ctx context.Context, x *extension.Exchange, back io.ReadWriteCloser, inspectClient, inspectProvider bool) *webSocketConn {
@@ -68,6 +71,8 @@ func (c *webSocketConn) Read(p []byte) (int, error) {
 		}
 		n, err := c.back.Read(c.rchunk)
 		if c.isClosed() {
+			c.rpending = append(c.rpending, c.rchunk[:n]...)
+			c.consumeClose()
 			n = 0
 		}
 		if n > 0 {
@@ -98,7 +103,39 @@ func (c *webSocketConn) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *webSocketConn) Close() error { return c.back.Close() }
+func (c *webSocketConn) Close() error {
+	var err error
+	c.closeOnce.Do(func() {
+		c.closeMu.Lock()
+		if c.closeTimer != nil {
+			c.closeTimer.Stop()
+		}
+		c.closeMu.Unlock()
+		err = c.back.Close()
+	})
+	return err
+}
+
+// Read remains the sole reader during shutdown, even for uninspected responses.
+func (c *webSocketConn) consumeClose() {
+	for len(c.rpending) > 0 {
+		f, n, err := stream.ParseFrame(c.rpending, c.max)
+		if err != nil {
+			c.rerr = err
+			_ = c.Close()
+			return
+		}
+		if n > 0 && f.Opcode == stream.OpClose {
+			c.rerr = errWebSocketClosed
+			_ = c.Close()
+			return
+		}
+		if n == 0 {
+			return
+		}
+		c.rpending = c.rpending[n:]
+	}
+}
 
 func (c *webSocketConn) parse(d extension.Direction) {
 	pending, asm := &c.rpending, c.rasm
@@ -218,14 +255,17 @@ func (c *webSocketConn) abort(d extension.Direction, code int, reason string) {
 	c.closed = true
 	payload := stream.ClosePayload(code, reason)
 	c.clientClose = stream.AppendFrame(nil, stream.Frame{Fin: true, Opcode: stream.OpClose, Payload: payload}, [4]byte{})
+	// Cover both a blocked writer and a peer that never acknowledges Close.
+	c.closeTimer = time.AfterFunc(250*time.Millisecond, func() { _ = c.Close() })
 	c.closeMu.Unlock()
 
 	var key [4]byte
 	_, _ = rand.Read(key[:])
-	_, _ = c.writeBack(stream.AppendFrame(nil, stream.Frame{Fin: true, Opcode: stream.OpClose, Masked: true, Payload: payload}, key))
-	_ = c.back.Close()
-	if d == extension.Response && c.rerr == nil {
-		c.rerr = errWebSocketClosed
+	if _, err := c.writeBack(stream.AppendFrame(nil, stream.Frame{Fin: true, Opcode: stream.OpClose, Masked: true, Payload: payload}, key)); err != nil {
+		_ = c.Close()
+	}
+	if d == extension.Response {
+		c.consumeClose()
 	}
 }
 

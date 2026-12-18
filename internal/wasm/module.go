@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -46,6 +47,8 @@ type Options struct {
 	Cache wazero.CompilationCache
 	// Logf receives module log lines.
 	Logf func(string, ...any)
+	// WasmDebug routes guest WASI stderr through a bounded writer.
+	WasmDebug bool
 }
 
 // Module is a compiled extension with a pool of instances.
@@ -58,7 +61,27 @@ type Module struct {
 	idle      chan api.Module
 	slots     chan struct{}
 	maxOutput int
+	metricsMu sync.Mutex
+	metrics   ModuleMetrics
 	closeOnce sync.Once
+}
+
+// ModuleMetrics is a point-in-time snapshot of guest execution counters.
+type ModuleMetrics struct {
+	ID                                                        string
+	Calls, Errors, Saturated, Aborts, InputBytes, OutputBytes uint64
+	InFlight, Capacity                                        int
+	TotalDuration                                             time.Duration
+	MaxDuration                                               time.Duration
+}
+
+// Metrics returns aggregate execution metrics; it contains no request data.
+func (m *Module) Metrics() ModuleMetrics {
+	m.metricsMu.Lock()
+	defer m.metricsMu.Unlock()
+	snapshot := m.metrics
+	snapshot.ID, snapshot.InFlight, snapshot.Capacity = m.id, len(m.slots), cap(m.slots)
+	return snapshot
 }
 
 var _ extension.Runner = (*Module)(nil)
@@ -140,6 +163,9 @@ func load(ctx context.Context, rt wazero.Runtime, code []byte, opts Options) (*M
 		slots:     make(chan struct{}, opts.Instances),
 		maxOutput: opts.MaxOutput,
 	}
+	if opts.WasmDebug {
+		m.config = m.config.WithStderr(&boundedStderr{dst: os.Stderr})
+	}
 	inst, err := m.instantiate()
 	if err != nil {
 		return nil, err
@@ -217,7 +243,28 @@ func (m *Module) release(inst api.Module, healthy bool) {
 
 // Run calls the export of hook with the JSON envelope and decodes the result.
 // An instance that traps, times out or misbehaves is discarded.
-func (m *Module) Run(ctx context.Context, hook extension.Hook, in *extension.Input) (*extension.Result, error) {
+func (m *Module) Run(ctx context.Context, hook extension.Hook, in *extension.Input) (result *extension.Result, runErr error) {
+	started := time.Now()
+	var input, out []byte
+	defer func() {
+		d := time.Since(started)
+		m.metricsMu.Lock()
+		defer m.metricsMu.Unlock()
+		m.metrics.Calls++
+		m.metrics.TotalDuration += d
+		m.metrics.MaxDuration = max(m.metrics.MaxDuration, d)
+		m.metrics.InputBytes += uint64(len(input))
+		m.metrics.OutputBytes += uint64(len(out))
+		if runErr != nil {
+			m.metrics.Errors++
+		}
+		if errors.Is(runErr, extension.ErrSaturated) {
+			m.metrics.Saturated++
+		}
+		if result != nil && result.Op == extension.OpAbort {
+			m.metrics.Aborts++
+		}
+	}()
 	input, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
@@ -249,7 +296,6 @@ func (m *Module) Run(ctx context.Context, hook extension.Hook, in *extension.Inp
 	if int64(outLen) > int64(m.maxOutput) {
 		return nil, fmt.Errorf("result exceeds %d bytes", m.maxOutput)
 	}
-	var out []byte
 	if outLen > 0 {
 		view, ok := inst.Memory().Read(outPtr, outLen)
 		if !ok {

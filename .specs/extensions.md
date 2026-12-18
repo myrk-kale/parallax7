@@ -257,7 +257,7 @@ Em shutdown, parar novas admissões, aguardar operações em curso até o prazo,
 - `onError` recebe uma descrição sanitizada, sem invocar recursivamente o participante que falhou. Recuperação só antes dos headers e sem violar políticas obrigatórias. `onComplete` e `onClose` têm prazos próprios e não podem modificar a resposta.
 - Limitar bytes por corpo e unidade, expansão por transformação, memória e instâncias por módulo, chamadas simultâneas, fila, tempo por hook e orçamento acumulado. Separar o prazo de um hook do tempo total de geração do modelo.
 - Ocultar por padrão Authorization, cookies, chaves em headers, parâmetros sensíveis e credenciais em URLs. Conceder acesso a campos sensíveis específicos apenas quando indispensável. Não registrar corpos, prompts, credenciais ou saída arbitrária de módulos.
-- Registrar falhas de módulo por ID e hook, sem conteúdo. Métricas de duração, bytes, uso do pool e bloqueios ficam para uma etapa futura, sem labels com conteúdo livre ou IDs individuais.
+- Registrar falhas de módulo por ID e hook, sem conteúdo. A opção `-metrics` registra duração, bytes, ocupação do pool, saturação, erros e operações de aborto por módulo, sem conteúdo nem IDs de requisições.
 - O sandbox Wasm isola memória, arquivos, processos e rede. O módulo ainda vê os dados que as permissões liberam e pode usar `fetch` nos hosts concedidos. Tratar a escolha de módulos e capacidades como decisão de segurança da aplicação.
 
 ## 9. Plano de entrega
@@ -268,7 +268,7 @@ Em shutdown, parar novas admissões, aguardar operações em curso até o prazo,
 | 2 | Runtime Wasm: `-config`, porta 0 e `readyFile`, carga e validação de módulos, envelope v1, pool, limites e capacidades `config`, `log` e `fetch` | Entregue na v0.3.0 |
 | 3 | Streaming amplo: `onMessage` para SSE, NDJSON, chunk e WebSocket nos dois sentidos, `onUpgrade` e `onStreamEnd` | Entregue na v0.3.0 |
 | 4 | Adaptadores semânticos por provedor sob demanda | Futuro |
-| 5 | Métricas, cache de compilação em disco, recarga sem reinício, comunicação entre módulos, Component Model se houver runtime Go puro | Futuro |
+| 5 | Cache de compilação em disco, recarga sem reinício, comunicação entre módulos, Component Model se houver runtime Go puro | Futuro |
 
 Manter o gateway utilizável a cada etapa. Só anunciar uma capacidade como suportada após validar seu comportamento com transporte real e um provedor simulado.
 
@@ -311,4 +311,5 @@ Antes de escolher limites padrão, medir latência p50/p95/p99, tempo até o pri
 - A edição de headers usa `headers` para definir valores e `removeHeaders` para remover, em vez de substituir o conjunto inteiro.
 - Uma política obrigatória que lê conteúdo bloqueia respostas 2xx que chegariam por um formato que ela não vê. Respostas de erro do provedor continuam passando.
 - `onStreamEnd` vale para streams HTTP. Em WebSocket, o fechamento passa pela cadeia de controle sem hook.
-- Ficaram para depois instância dedicada por requisição, comunicação entre módulos, métricas, cache de compilação em disco e recarga sem reinício.
+- Ficaram para depois instância dedicada por requisição, comunicação entre módulos, cache de compilação em disco e recarga sem reinício.
+- O [schema do envelope](../docs/wasm-contract.schema.json) descreve a estrutura. O gateway valida permissões e operações conforme o hook. As [medições locais](../docs/benchmarks.md) e os [testes de estresse](../docs/stress.md) documentam o custo com o módulo de teste.

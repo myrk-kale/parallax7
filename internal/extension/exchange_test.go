@@ -428,6 +428,20 @@ func TestStreamEndEmitsThroughRemainingParticipants(t *testing.T) {
 	}
 }
 
+func TestStreamEndAbortKeepsEarlierEmissions(t *testing.T) {
+	first := ext("first", func(Hook, *Input) (*Result, error) {
+		return &Result{Op: OpEmit, Messages: []Message{{Data: text("first")}}}, nil
+	}, []Hook{OnStreamEnd}, ResponseMessagesRead, ResponseMessagesWrite)
+	second := ext("second", func(Hook, *Input) (*Result, error) {
+		return &Result{Op: OpAbort, Reason: "blocked", Messages: []Message{{Data: text("blocked")}}}, nil
+	}, []Hook{OnStreamEnd}, ResponseMessagesRead, ResponseMessagesWrite)
+	first.Priority = 1
+	out, abort, failure := begin(plan(t, second, first)).StreamEnd(context.Background(), Response, SSE)
+	if failure != nil || abort == nil || !reflect.DeepEqual(data(t, abort.Messages), []string{"first", "blocked"}) {
+		t.Fatalf("out=%v abort=%v failure=%v", out, abort, failure)
+	}
+}
+
 func FuzzResult(f *testing.F) {
 	f.Add([]byte(`{"op":"replace","headers":{"X-A":["1"]}}`))
 	f.Add([]byte(`{"op":"replace","headers":{"Authorization":["x"]}}`))

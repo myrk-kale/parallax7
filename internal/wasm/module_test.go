@@ -51,6 +51,9 @@ func TestRunPassesEnvelopeAndDecodesResult(t *testing.T) {
 	if res.Op != extension.OpRespond || res.Status != 418 {
 		t.Fatalf("result = %+v", res)
 	}
+	if m := mod.Metrics(); m.ID != "test" || m.Calls != 1 || m.Errors != 0 || m.InputBytes == 0 || m.OutputBytes == 0 || m.TotalDuration != m.MaxDuration || m.InFlight != 0 {
+		t.Fatalf("metrics: %+v", m)
+	}
 	var in extension.Input
 	if err := json.Unmarshal(res.Body.JSON, &in); err != nil {
 		t.Fatal(err)
@@ -100,6 +103,9 @@ func TestSaturatedPool(t *testing.T) {
 		t.Fatalf("err = %v, want saturated", err)
 	}
 	<-done
+	if m := mod.Metrics(); m.Saturated != 1 || m.Errors != 2 || m.Calls != 2 || m.Capacity != 1 {
+		t.Fatalf("metrics: %+v", m)
+	}
 }
 
 func TestConcurrentCalls(t *testing.T) {

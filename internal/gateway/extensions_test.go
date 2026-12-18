@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -75,7 +76,7 @@ func startGateway(t *testing.T, routes map[string]string, limits map[string]any,
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(gateway.New(targets, settings.Plan))
+	server := httptest.NewServer(gateway.NewLogged(targets, settings.Plan, slog.New(slog.DiscardHandler)))
 	t.Cleanup(func() {
 		server.Close()
 		_ = settings.Plan.Close()

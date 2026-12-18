@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -118,7 +119,7 @@ func runCLI(t *testing.T, path, route, mode string, setup func(root, base string
 		if err != nil {
 			t.Fatal(err)
 		}
-		gatewayServer := httptest.NewServer(gateway.New(map[string]*url.URL{route: target}, nil))
+		gatewayServer := httptest.NewServer(gateway.NewLogged(map[string]*url.URL{route: target}, nil, slog.New(slog.DiscardHandler)))
 		defer gatewayServer.Close()
 		base = gatewayServer.URL + "/" + route
 	}

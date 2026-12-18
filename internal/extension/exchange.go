@@ -1,17 +1,15 @@
 package extension
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
+	"slices"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
 )
@@ -79,6 +77,7 @@ type Exchange struct {
 	state    map[string]string
 	failed   map[string]bool
 	finished bool
+	executed []string
 }
 
 // Begin starts an exchange for the selected participants.
@@ -251,6 +250,9 @@ func (x *Exchange) call(ctx context.Context, e *Extension, hook Hook, in *Input)
 	in.Route = x.Route
 	x.mu.Lock()
 	in.State = x.state[e.ID]
+	if !slices.Contains(x.executed, e.ID) {
+		x.executed = append(x.executed, e.ID)
+	}
 	x.mu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, e.Timeout)
 	defer cancel()
@@ -335,11 +337,10 @@ func (x *Exchange) Request(ctx context.Context, hook Hook, st *RequestState) (*R
 }
 
 func (x *Exchange) applyRequest(e *Extension, hook Hook, res *Result, st *RequestState) (*Reply, error) {
+	if handled, reply, err := x.applyCommon(e, hook, res); handled {
+		return reply, err
+	}
 	switch res.Op {
-	case OpContinue:
-		return nil, nil
-	case OpRespond:
-		return x.reply(e, hook, res)
 	case OpReplace:
 		switch hook {
 		case OnRequest, OnUpgrade:
@@ -348,33 +349,53 @@ func (x *Exchange) applyRequest(e *Extension, hook Hook, res *Result, st *Reques
 			}
 			return nil, editHeaders(st.Header, res)
 		case OnRequestBody:
-			if !e.can(RequestBodyWrite) {
-				return nil, invalid("missing %q", RequestBodyWrite)
-			}
-			b, err := res.Body.Bytes()
-			if err != nil || res.Body == nil {
-				return nil, invalid("replace needs a valid body")
-			}
-			if int64(len(b)) > x.limits.BodyBytes {
-				return nil, invalid("body exceeds %d bytes", x.limits.BodyBytes)
-			}
-			st.Body, st.BodyChanged = b, true
-			return nil, nil
+			return nil, x.replaceBody(e, RequestBodyWrite, res, &st.Body, &st.BodyChanged)
 		}
 	case OpPatch:
 		if hook == OnRequestBody {
-			if !e.can(RequestBodyWrite) {
-				return nil, invalid("missing %q", RequestBodyWrite)
-			}
-			b, err := x.patch(st.Body, res.Patch, x.limits.BodyBytes)
-			if err != nil {
-				return nil, err
-			}
-			st.Body, st.BodyChanged = b, true
-			return nil, nil
+			return nil, x.patchBody(e, RequestBodyWrite, res.Patch, &st.Body, &st.BodyChanged)
 		}
 	}
 	return nil, invalid("operation %q is not allowed in %s", res.Op, hook)
+}
+
+func (x *Exchange) applyCommon(e *Extension, hook Hook, res *Result) (bool, *Reply, error) {
+	switch res.Op {
+	case OpContinue:
+		return true, nil, nil
+	case OpRespond:
+		reply, err := x.reply(e, hook, res)
+		return true, reply, err
+	default:
+		return false, nil, nil
+	}
+}
+
+func (x *Exchange) replaceBody(e *Extension, permission Permission, res *Result, body *[]byte, changed *bool) error {
+	if !e.can(permission) {
+		return invalid("missing %q", permission)
+	}
+	b, err := res.Body.Bytes()
+	if err != nil || res.Body == nil {
+		return invalid("replace needs a valid body")
+	}
+	if int64(len(b)) > x.limits.BodyBytes {
+		return invalid("body exceeds %d bytes", x.limits.BodyBytes)
+	}
+	*body, *changed = b, true
+	return nil
+}
+
+func (x *Exchange) patchBody(e *Extension, permission Permission, ops []byte, body *[]byte, changed *bool) error {
+	if !e.can(permission) {
+		return invalid("missing %q", permission)
+	}
+	b, err := x.patch(*body, ops, x.limits.BodyBytes)
+	if err != nil {
+		return err
+	}
+	*body, *changed = b, true
+	return nil
 }
 
 func editHeaders(h http.Header, res *Result) error {
@@ -474,11 +495,10 @@ func (x *Exchange) Response(ctx context.Context, hook Hook, st *ResponseState) (
 }
 
 func (x *Exchange) applyResponse(e *Extension, hook Hook, res *Result, st *ResponseState) (*Reply, error) {
+	if handled, reply, err := x.applyCommon(e, hook, res); handled {
+		return reply, err
+	}
 	switch res.Op {
-	case OpContinue:
-		return nil, nil
-	case OpRespond:
-		return x.reply(e, hook, res)
 	case OpReplace:
 		switch hook {
 		case OnResponse:
@@ -499,268 +519,14 @@ func (x *Exchange) applyResponse(e *Extension, hook Hook, res *Result, st *Respo
 			}
 			return nil, nil
 		case OnResponseBody:
-			if !e.can(ResponseBodyWrite) {
-				return nil, invalid("missing %q", ResponseBodyWrite)
-			}
-			b, err := res.Body.Bytes()
-			if err != nil || res.Body == nil {
-				return nil, invalid("replace needs a valid body")
-			}
-			if int64(len(b)) > x.limits.BodyBytes {
-				return nil, invalid("body exceeds %d bytes", x.limits.BodyBytes)
-			}
-			st.Body, st.BodyChanged = b, true
-			return nil, nil
+			return nil, x.replaceBody(e, ResponseBodyWrite, res, &st.Body, &st.BodyChanged)
 		}
 	case OpPatch:
 		if hook == OnResponseBody {
-			if !e.can(ResponseBodyWrite) {
-				return nil, invalid("missing %q", ResponseBodyWrite)
-			}
-			b, err := x.patch(st.Body, res.Patch, x.limits.BodyBytes)
-			if err != nil {
-				return nil, err
-			}
-			st.Body, st.BodyChanged = b, true
-			return nil, nil
+			return nil, x.patchBody(e, ResponseBodyWrite, res.Patch, &st.Body, &st.BodyChanged)
 		}
 	}
 	return nil, invalid("operation %q is not allowed in %s", res.Op, hook)
-}
-
-// Messages runs onMessage for one stream unit. It returns the units to write
-// and whether any participant changed, dropped or added units.
-func (x *Exchange) Messages(ctx context.Context, msg Message) (out []Message, changed bool, abort *Aborted, f *Failure) {
-	list := x.ordered(msg.Direction, OnMessage)
-	out, changed, abort, f = x.process(ctx, list, 0, msg)
-	return
-}
-
-func (x *Exchange) receives(e *Extension, msg Message) bool {
-	if !e.has(OnMessage) || !e.frames(msg.Framing) || !e.readsMessages(msg.Direction) || !x.active(e) {
-		return false
-	}
-	if msg.Framing == SSE && e.SSEEvents != nil {
-		event := "message"
-		if msg.SSE != nil && msg.SSE.Event != "" {
-			event = msg.SSE.Event
-		}
-		return e.SSEEvents[event]
-	}
-	return true
-}
-
-func (x *Exchange) process(ctx context.Context, list []*Extension, from int, msg Message) ([]Message, bool, *Aborted, *Failure) {
-	changed := false
-	for i := from; i < len(list); i++ {
-		e := list[i]
-		if !x.receives(e, msg) {
-			continue
-		}
-		m := msg
-		res, err := x.call(ctx, e, OnMessage, &Input{Message: &m})
-		if err == nil {
-			switch res.Op {
-			case OpContinue:
-				continue
-			case OpAbort:
-				var msgs []Message
-				msgs, err = x.normalizeAll(e, msg, res.Messages, false)
-				if err == nil {
-					return nil, true, &Aborted{Extension: e.ID, Reason: res.Reason, Messages: msgs}, nil
-				}
-			case OpDrop:
-				if err = x.writes(e, msg.Direction); err == nil {
-					return nil, true, nil, nil
-				}
-			case OpReplace, OpPatch:
-				var next Message
-				if next, err = x.rewrite(e, msg, res); err == nil {
-					msg, changed = next, true
-					continue
-				}
-			case OpEmit:
-				var msgs []Message
-				if msgs, err = x.normalizeAll(e, msg, res.Messages, true); err == nil {
-					var out []Message
-					for _, item := range msgs {
-						sub, _, ab, f := x.process(ctx, list, i+1, item)
-						if f != nil {
-							return nil, true, nil, f
-						}
-						out = append(out, sub...)
-						if ab != nil {
-							ab.Messages = append(out, ab.Messages...)
-							return nil, true, ab, nil
-						}
-					}
-					return out, true, nil, nil
-				}
-			default:
-				err = invalid("operation %q is not allowed in %s", res.Op, OnMessage)
-			}
-		}
-		if f := x.fail(e, OnMessage, err); f != nil {
-			return nil, true, nil, f
-		}
-	}
-	return []Message{msg}, changed, nil, nil
-}
-
-func (x *Exchange) writes(e *Extension, d Direction) error {
-	p := RequestMessagesWrite
-	if d == Response {
-		p = ResponseMessagesWrite
-	}
-	if !e.can(p) {
-		return invalid("missing %q", p)
-	}
-	return nil
-}
-
-func (x *Exchange) rewrite(e *Extension, msg Message, res *Result) (Message, error) {
-	if err := x.writes(e, msg.Direction); err != nil {
-		return Message{}, err
-	}
-	if res.Op == OpPatch {
-		data, err := msg.Data.Bytes()
-		if err != nil {
-			return Message{}, err
-		}
-		out, err := x.patch(data, res.Patch, int64(x.limits.MessageBytes))
-		if err != nil {
-			return Message{}, err
-		}
-		next := msg
-		next.Data = NewBody(out)
-		return next, x.checkMessage(next)
-	}
-	if res.Message == nil {
-		return Message{}, invalid("replace needs a message")
-	}
-	return x.normalize(msg, *res.Message)
-}
-
-func (x *Exchange) normalizeAll(e *Extension, orig Message, msgs []Message, emitting bool) ([]Message, error) {
-	if len(msgs) == 0 && !emitting {
-		return nil, nil
-	}
-	if err := x.writes(e, orig.Direction); err != nil {
-		return nil, err
-	}
-	if len(msgs) > x.limits.EmitCount {
-		return nil, invalid("more than %d messages", x.limits.EmitCount)
-	}
-	out := make([]Message, 0, len(msgs))
-	for _, m := range msgs {
-		n, err := x.normalize(orig, m)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, nil
-}
-
-// normalize keeps the stream identity of orig and takes content from m.
-func (x *Exchange) normalize(orig, m Message) (Message, error) {
-	next := Message{Direction: orig.Direction, Framing: orig.Framing, Seq: orig.Seq, Data: m.Data}
-	if next.Data == nil {
-		return Message{}, invalid("message needs data")
-	}
-	switch orig.Framing {
-	case SSE:
-		next.SSE = m.SSE
-		if next.SSE == nil {
-			next.SSE = &SSEFields{}
-		}
-	case WebSocket:
-		next.WebSocket = m.WebSocket
-		if next.WebSocket == nil {
-			next.WebSocket = orig.WebSocket
-		}
-	}
-	return next, x.checkMessage(next)
-}
-
-func (x *Exchange) checkMessage(m Message) error {
-	data, err := m.Data.Bytes()
-	if err != nil {
-		return invalid("%v", err)
-	}
-	if len(data) > x.limits.MessageBytes {
-		return invalid("message exceeds %d bytes", x.limits.MessageBytes)
-	}
-	switch m.Framing {
-	case SSE:
-		if strings.ContainsAny(m.SSE.Event, "\r\n\x00") || (m.SSE.ID != nil && strings.ContainsAny(*m.SSE.ID, "\r\n\x00")) {
-			return invalid("sse fields cannot contain line breaks")
-		}
-		if m.SSE.Retry != nil && *m.SSE.Retry < 0 {
-			return invalid("sse retry must not be negative")
-		}
-	case NDJSON:
-		if bytes.ContainsAny(data, "\r\n") {
-			return invalid("ndjson messages cannot contain line breaks")
-		}
-	case WebSocket:
-		if m.WebSocket == nil || (m.WebSocket.Type != "text" && m.WebSocket.Type != "binary") {
-			return invalid("websocket type must be text or binary")
-		}
-		if m.WebSocket.Type == "text" && !utf8.Valid(data) {
-			return invalid("websocket text must be UTF-8")
-		}
-	}
-	return nil
-}
-
-// StreamEnd runs onStreamEnd when a stream in direction d ends normally.
-func (x *Exchange) StreamEnd(ctx context.Context, d Direction, f Framing) ([]Message, *Aborted, *Failure) {
-	list := x.ordered(d, OnStreamEnd)
-	var out []Message
-	for i, e := range list {
-		if !e.has(OnStreamEnd) || !e.frames(f) || !e.readsMessages(d) || !x.active(e) {
-			continue
-		}
-		res, err := x.call(ctx, e, OnStreamEnd, &Input{Message: &Message{Direction: d, Framing: f}})
-		orig := Message{Direction: d, Framing: f}
-		if f == WebSocket {
-			orig.WebSocket = &WebSocketFields{Type: "text"}
-		}
-		if err == nil {
-			switch res.Op {
-			case OpContinue:
-				continue
-			case OpAbort:
-				var msgs []Message
-				if msgs, err = x.normalizeAll(e, orig, res.Messages, false); err == nil {
-					return nil, &Aborted{Extension: e.ID, Reason: res.Reason, Messages: append(out, msgs...)}, nil
-				}
-			case OpEmit:
-				var msgs []Message
-				if msgs, err = x.normalizeAll(e, orig, res.Messages, true); err == nil {
-					for _, m := range msgs {
-						sub, _, ab, fail := x.process(ctx, list, i+1, m)
-						if fail != nil {
-							return nil, nil, fail
-						}
-						out = append(out, sub...)
-						if ab != nil {
-							ab.Messages = append(out, ab.Messages...)
-							return nil, ab, nil
-						}
-					}
-					continue
-				}
-			default:
-				err = invalid("operation %q is not allowed in %s", res.Op, OnStreamEnd)
-			}
-		}
-		if fail := x.fail(e, OnStreamEnd, err); fail != nil {
-			return nil, nil, fail
-		}
-	}
-	return out, nil, nil
 }
 
 // Error runs onError. It may return a recovery reply.
@@ -816,4 +582,11 @@ func (x *Exchange) Finish(o Outcome) {
 	x.mu.Lock()
 	x.state = map[string]string{}
 	x.mu.Unlock()
+}
+
+// Executed returns unique module IDs in order of first invocation.
+func (x *Exchange) Executed() []string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return slices.Clone(x.executed)
 }

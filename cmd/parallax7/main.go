@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -81,23 +82,76 @@ func writeReadyFile(path, address string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+func reportMetrics(logger *slog.Logger, settings *config.Settings, interval time.Duration, stopMetrics <-chan struct{}) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stopMetrics:
+			return
+		case <-ticker.C:
+			for _, mod := range settings.Modules {
+				m := mod.Metrics()
+				logger.Info("metrics", "module", m.ID, "calls", m.Calls, "errors", m.Errors, "saturated", m.Saturated, "aborts", m.Aborts, "input_bytes", m.InputBytes, "output_bytes", m.OutputBytes, "in_flight", m.InFlight, "capacity", m.Capacity, "total_ns", m.TotalDuration.Nanoseconds(), "max_ns", m.MaxDuration.Nanoseconds())
+			}
+		}
+	}
+}
+
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "server" {
+		if len(os.Args) < 3 || os.Args[2] != "logs" {
+			return errors.New("usage: parallax7 server logs [--watch]")
+		}
+		return serverLogs(os.Args[3:])
+	}
+	return runWithTargets(targets())
+}
+
+func runWithTargets(routes map[string]*url.URL) error {
 	port := flag.Int("port", defaultPort, "local gateway port, 0 picks a free port")
 	configPath := flag.String("config", "", "JSON file that enables WebAssembly extensions")
+	metrics := flag.Duration("metrics", 0, "interval for cumulative module metrics on stderr (0 disables)")
+	wasmDebug := flag.Bool("wasm-debug", false, "forward rate-limited WebAssembly guest stderr")
+	path := flag.String("log-file", logPath(), "JSON log path (- for stderr only)")
+	var level slog.Level
+	flag.TextVar(&level, "log-level", slog.LevelInfo, "minimum level: debug, info, warn, error")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: parallax7 [flags]\n       parallax7 server logs [--watch] [-n 20] [--json]")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
+	if flag.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q, see parallax7 -help", flag.Arg(0))
+	}
+	logger, closeLog := newLogger(*path, level)
+	defer closeLog()
+	logger.Debug("logging enabled", "file", *path)
+	if *metrics != 0 && *metrics < time.Second {
+		return fmt.Errorf("metrics interval must be at least 1s or zero")
+	}
 	portSet := false
 	flag.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
 
-	routes := targets()
 	var plan *extension.Plan
 	readyFile := ""
 	if *configPath != "" {
-		settings, err := config.Load(context.Background(), *configPath, routeNames(routes), config.Options{Logf: log.Printf})
+		// Guest output may include request content. Keep it out of the access file.
+		guestLogger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+		settings, err := config.Load(context.Background(), *configPath, routeNames(routes), config.Options{
+			Logf:      func(format string, args ...any) { guestLogger.Info(fmt.Sprintf(format, args...)) },
+			WasmDebug: *wasmDebug,
+		})
 		if err != nil {
 			return err
 		}
 		plan, readyFile = settings.Plan, settings.ReadyFile
 		defer plan.Close()
+		if *metrics > 0 {
+			stopMetrics := make(chan struct{})
+			defer close(stopMetrics)
+			go reportMetrics(logger, settings, *metrics, stopMetrics)
+		}
 		if !portSet {
 			*port = settings.Port
 		}
@@ -116,7 +170,7 @@ func run() error {
 	base, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 	server := &http.Server{
-		Handler:           gateway.New(routes, plan),
+		Handler:           gateway.NewLogged(routes, plan, logger),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}
@@ -129,7 +183,7 @@ func run() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			log.Printf("graceful shutdown: %v", err)
+			logger.Error("graceful shutdown", "error", err)
 		}
 		// Upgraded connections are not tracked by Shutdown; cancelling the
 		// base context closes them.
@@ -143,7 +197,7 @@ func run() error {
 		}
 		defer os.Remove(readyFile)
 	}
-	log.Printf("parallax7 listening on http://%s", address)
+	logger.Info("listening", "address", address)
 
 	serveErr := server.Serve(listener)
 	stop()
@@ -156,6 +210,9 @@ func run() error {
 
 func main() {
 	if err := run(); err != nil {
-		log.Fatal(err)
+		if !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 }

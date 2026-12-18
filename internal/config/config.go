@@ -96,6 +96,7 @@ type Settings struct {
 	Port      int
 	ReadyFile string
 	Plan      *extension.Plan
+	Modules   []*wasm.Module
 }
 
 var (
@@ -306,6 +307,8 @@ func Load(ctx context.Context, path string, routes map[string]bool, opts Options
 type Options struct {
 	// Logf receives extension failures and module log lines.
 	Logf func(string, ...any)
+	// WasmDebug enables bounded guest stderr output.
+	WasmDebug bool
 	// Cache shares compiled modules. When nil, Build creates one per plan.
 	Cache wazero.CompilationCache
 }
@@ -338,7 +341,7 @@ func (f *File) Build(ctx context.Context, dir string, opts Options) (*Settings, 
 	var list []*extension.Extension
 	for i := range f.Extensions {
 		e := &f.Extensions[i]
-		mod, err := e.load(ctx, dir, cache, limits, logf)
+		mod, err := e.load(ctx, dir, cache, limits, logf, opts.WasmDebug)
 		if err != nil {
 			closeAll()
 			return nil, fmt.Errorf("extension %q: %w", e.ID, err)
@@ -366,10 +369,10 @@ func (f *File) Build(ctx context.Context, dir string, opts Options) (*Settings, 
 	if readyFile != "" && !filepath.IsAbs(readyFile) {
 		readyFile = filepath.Join(dir, readyFile)
 	}
-	return &Settings{Port: port, ReadyFile: readyFile, Plan: plan}, nil
+	return &Settings{Port: port, ReadyFile: readyFile, Plan: plan, Modules: modules}, nil
 }
 
-func (e *Extension) load(ctx context.Context, dir string, cache wazero.CompilationCache, limits extension.Limits, logf func(string, ...any)) (*wasm.Module, error) {
+func (e *Extension) load(ctx context.Context, dir string, cache wazero.CompilationCache, limits extension.Limits, logf func(string, ...any), wasmDebug bool) (*wasm.Module, error) {
 	path := e.Module
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
@@ -390,6 +393,7 @@ func (e *Extension) load(ctx context.Context, dir string, cache wazero.Compilati
 		Config:    e.Config,
 		Cache:     cache,
 		Logf:      logf,
+		WasmDebug: wasmDebug,
 		MaxOutput: int(limits.BodyBytes) + 2*limits.MessageBytes + (1 << 20),
 	}
 	opts.MemoryBytes = int64(defaultMemoryMiB) << 20
