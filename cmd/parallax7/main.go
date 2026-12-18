@@ -24,26 +24,6 @@ import (
 
 const defaultPort = 7878
 
-func targets() map[string]*url.URL {
-	return map[string]*url.URL{
-		"openai":    mustURL("https://api.openai.com"),
-		"anthropic": mustURL("https://api.anthropic.com"),
-		"chatgpt":   mustURL("https://chatgpt.com"),
-		"gemini":    mustURL("https://generativelanguage.googleapis.com"),
-		"opencode":  mustURL("https://opencode.ai"),
-		"grok":      mustURL("https://cli-chat-proxy.grok.com"),
-		"xai":       mustURL("https://api.x.ai"),
-	}
-}
-
-func mustURL(raw string) *url.URL {
-	u, err := url.Parse(raw)
-	if err != nil {
-		panic(err)
-	}
-	return u
-}
-
 // listenAddress returns the loopback address for port. Port 0 lets the
 // system choose a free port.
 func listenAddress(port int) (string, error) {
@@ -105,7 +85,7 @@ func run() error {
 		}
 		return serverLogs(os.Args[3:])
 	}
-	return runWithTargets(targets())
+	return runWithTargets(gateway.DefaultTargets())
 }
 
 func runWithTargets(routes map[string]*url.URL) error {

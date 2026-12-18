@@ -25,7 +25,15 @@
 brew install myrk-kale/tap/parallax7
 ```
 
-For Linux distribution packages, see [Install on Linux](#install-on-linux). You can also [download a ZIP](https://github.com/myrk-kale/parallax7/releases/latest) for macOS or Linux (arm64 or amd64), or Windows (amd64). Check it against `SHA256SUMS`, extract it and put the executable on your `PATH`. With Go 1.26 or newer, run `go install github.com/myrk-kale/parallax7/cmd/parallax7@latest`.
+For Linux distribution packages, see [Install on Linux](#install-on-linux). You can also [download a ZIP](https://github.com/myrk-kale/parallax7/releases/latest) for macOS or Linux (arm64 or amd64), or Windows (amd64). Check it against `SHA256SUMS`, extract it and put the executable on your `PATH`.
+
+With Go 1.26 or newer, install the CLI directly:
+
+```sh
+go install github.com/myrk-kale/parallax7/cmd/parallax7@latest
+```
+
+To embed the gateway in an application, [use the Go library](#go-library).
 
 **2. Start the server.** The default address is `http://127.0.0.1:7878`. You can start without a configuration file.
 
@@ -68,6 +76,37 @@ wget -qO- https://github.com/myrk-kale/parallax7/releases/latest/download/instal
 ```
 
 The [installer](packaging/install.sh) detects x86-64 or ARM64 and uses APT, DNF, Zypper, Pacman or APK. It checks the package against the release's SHA-256 manifest before installing it as root or with `sudo`. Packages are unsigned. On Alpine, the installer uses `--allow-untrusted` for the verified local APK.
+
+## Go library
+
+From a Go 1.26+ module, add parallax7 as a dependency. Use `@main` until the first release containing the library. Go records the resolved version in your `go.mod`.
+
+```sh
+go get github.com/myrk-kale/parallax7@main
+```
+
+```go
+package main
+
+import (
+    "log"
+    "net/http"
+    "time"
+
+    "github.com/myrk-kale/parallax7"
+)
+
+func main() {
+    server := &http.Server{
+        Addr:              "127.0.0.1:7878",
+        Handler:           parallax7.NewHandler(),
+        ReadHeaderTimeout: 10 * time.Second,
+    }
+    log.Fatal(server.ListenAndServe())
+}
+```
+
+`NewHandler` returns a pass-through `http.Handler` with the CLI's provider routes. Your application controls the listener, logging and shutdown. Keep it on loopback. The CLI handles Wasm configuration and file-based access logs.
 
 ## Why run a gateway?
 

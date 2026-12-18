@@ -94,3 +94,29 @@ func TestUpstreamErrorsAreSafe502(t *testing.T) {
 		t.Fatalf("leaked upstream details: %q", response.Body.String())
 	}
 }
+
+func TestTargets(t *testing.T) {
+	want := map[string]string{
+		"openai":    "https://api.openai.com",
+		"anthropic": "https://api.anthropic.com",
+		"chatgpt":   "https://chatgpt.com",
+		"gemini":    "https://generativelanguage.googleapis.com",
+		"opencode":  "https://opencode.ai",
+		"grok":      "https://cli-chat-proxy.grok.com",
+		"xai":       "https://api.x.ai",
+	}
+	got := DefaultTargets()
+	if len(got) != len(want) {
+		t.Fatalf("got %d targets, want %d", len(got), len(want))
+	}
+	for name, raw := range want {
+		u, ok := got[name]
+		if !ok {
+			t.Errorf("missing target %q", name)
+			continue
+		}
+		if u.String() != raw {
+			t.Errorf("target %q = %q, want %q", name, u, raw)
+		}
+	}
+}

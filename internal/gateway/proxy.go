@@ -12,6 +12,27 @@ import (
 	"github.com/myrk-kale/parallax7/internal/extension"
 )
 
+// DefaultTargets returns a fresh set of provider routes shared by the CLI and library.
+func DefaultTargets() map[string]*url.URL {
+	return map[string]*url.URL{
+		"openai":    mustURL("https://api.openai.com"),
+		"anthropic": mustURL("https://api.anthropic.com"),
+		"chatgpt":   mustURL("https://chatgpt.com"),
+		"gemini":    mustURL("https://generativelanguage.googleapis.com"),
+		"opencode":  mustURL("https://opencode.ai"),
+		"grok":      mustURL("https://cli-chat-proxy.grok.com"),
+		"xai":       mustURL("https://api.x.ai"),
+	}
+}
+
+func mustURL(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	return u
+}
+
 // New returns an HTTP handler routing requests to fixed upstream targets.
 // A nil plan keeps every route on the direct pass-through path.
 func New(targets map[string]*url.URL, plan *extension.Plan) http.Handler {
@@ -21,7 +42,10 @@ func New(targets map[string]*url.URL, plan *extension.Plan) http.Handler {
 // NewLogged adds one access record per request when logger is set.
 func NewLogged(targets map[string]*url.URL, plan *extension.Plan, logger *slog.Logger) http.Handler {
 	backends := make(map[string]http.Handler, len(targets))
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := &http.Transport{ForceAttemptHTTP2: true}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
 	transport.DisableCompression = true
 	transport.Proxy = nil
 	var inflight chan struct{}
