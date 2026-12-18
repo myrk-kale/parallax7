@@ -13,12 +13,20 @@ case "$(uname -m)" in
   *) echo "Supported architectures: x86_64, aarch64" >&2; exit 1 ;;
 esac
 manager=${1:-}
+if [ -z "$manager" ]; then
+  for candidate in apk zypper pacman apt dnf; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      manager=$candidate
+      break
+    fi
+  done
+fi
 case "$manager" in
   apt) ext=deb ;;
   dnf|zypper) ext=rpm ;;
   pacman) ext=pkg.tar.zst ;;
   apk) ext=apk ;;
-  *) echo "Usage: sh install.sh apt|dnf|zypper|pacman|apk" >&2; exit 2 ;;
+  *) echo "Expected a supported package manager: apt, dnf, zypper, pacman or apk" >&2; exit 2 ;;
 esac
 command -v "$manager" >/dev/null || { echo "$manager is unavailable" >&2; exit 1; }
 base="https://github.com/myrk-kale/parallax7/releases/download/$tag"
@@ -39,7 +47,9 @@ download "$file"
 awk -v file="$file" '$2 == file {print; count++} END {exit count != 1}' "$sums" > selected.sum
 sha256sum -c selected.sum
 run() {
-  if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
+  if [ "$(id -u)" != 0 ]; then set -- sudo "$@"; fi
+  # Keep package manager prompts separate from the piped script.
+  if ( : </dev/tty ) 2>/dev/null; then "$@" </dev/tty; else "$@"; fi
 }
 case "$manager" in
   apt|dnf) run "$manager" install "./$file" ;;

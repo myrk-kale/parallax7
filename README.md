@@ -55,24 +55,19 @@ Send a prompt. When the request finishes, look for `POST /anthropic` in the watc
 
 ## Install on Linux
 
-Download the [installer](packaging/install.sh) from GitHub Releases and review it before running it. It detects x86-64 or ARM64, downloads the matching package, verifies its SHA-256 checksum and calls the package manager you choose. Only the installation step needs root or `sudo`.
+With curl:
 
 ```sh
-curl -fL https://github.com/myrk-kale/parallax7/releases/latest/download/install.sh -o install.sh
-cat install.sh
+curl -fsSL https://github.com/myrk-kale/parallax7/releases/latest/download/install.sh | sh
 ```
 
-| Distribution | Command | Package |
-| --- | --- | --- |
-| Debian, Ubuntu, Linux Mint | `sh install.sh apt` | `.deb` |
-| Fedora, RHEL, Rocky Linux | `sh install.sh dnf` | `.rpm` |
-| openSUSE | `sh install.sh zypper` | `.rpm` |
-| Arch Linux | `sh install.sh pacman` | `.pkg.tar.zst` |
-| Alpine Linux | `sh install.sh apk` | `.apk` |
+On Alpine:
 
-On Alpine you can download the script with `wget -O install.sh https://github.com/myrk-kale/parallax7/releases/latest/download/install.sh`. Packages are unsigned. Alpine requires `--allow-untrusted` for the verified local file. The checksum comes from the same release and protects against file corruption. Review any package trust prompts before accepting.
+```sh
+wget -qO- https://github.com/myrk-kale/parallax7/releases/latest/download/install.sh | sh
+```
 
-Prefer a manual install? Download the package from [GitHub Releases](https://github.com/myrk-kale/parallax7/releases/latest) and compare its SHA-256 digest with the release manifest (`SHA256SUMS-linux` for v0.4.0). Install it as a local file with your package manager. The package installs `/usr/bin/parallax7`. It adds no repository or background service. To upgrade, repeat the installation with the latest release. To remove it, uninstall `parallax7` with the same manager.
+The [installer](packaging/install.sh) detects x86-64 or ARM64 and uses APT, DNF, Zypper, Pacman or APK. It checks the package against the release's SHA-256 manifest before installing it as root or with `sudo`. Packages are unsigned. On Alpine, the installer uses `--allow-untrusted` for the verified local APK.
 
 ## Why run a gateway?
 
