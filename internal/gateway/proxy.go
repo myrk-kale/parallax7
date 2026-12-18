@@ -15,13 +15,15 @@ import (
 // DefaultTargets returns a fresh set of provider routes shared by the CLI and library.
 func DefaultTargets() map[string]*url.URL {
 	return map[string]*url.URL{
-		"openai":    mustURL("https://api.openai.com"),
-		"anthropic": mustURL("https://api.anthropic.com"),
-		"chatgpt":   mustURL("https://chatgpt.com"),
-		"gemini":    mustURL("https://generativelanguage.googleapis.com"),
-		"opencode":  mustURL("https://opencode.ai"),
-		"grok":      mustURL("https://cli-chat-proxy.grok.com"),
-		"xai":       mustURL("https://api.x.ai"),
+		"openai":     mustURL("https://api.openai.com"),
+		"anthropic":  mustURL("https://api.anthropic.com"),
+		"chatgpt":    mustURL("https://chatgpt.com"),
+		"gemini":     mustURL("https://generativelanguage.googleapis.com"),
+		"cloudcode":  mustURL("https://daily-cloudcode-pa.googleapis.com"),
+		"opencode":   mustURL("https://opencode.ai"),
+		"openrouter": mustURL("https://openrouter.ai"),
+		"grok":       mustURL("https://cli-chat-proxy.grok.com"),
+		"xai":        mustURL("https://api.x.ai"),
 	}
 }
 
@@ -64,11 +66,13 @@ func NewLogged(targets map[string]*url.URL, plan *extension.Plan, logger *slog.L
 		}
 		backends[name] = http.StripPrefix("/"+name, handler)
 	}
-	router := newRouter(backends)
-	if logger == nil {
-		return router
-	}
-	return accessLog(router, backends, logger)
+	return accessLog(newRouter(backends), logger, func(r *http.Request) string {
+		name, _ := route(r.URL.EscapedPath())
+		if backends[name] == nil {
+			return ""
+		}
+		return name
+	})
 }
 
 func newProxy(route string, upstream *url.URL, transport http.RoundTripper) *httputil.ReverseProxy {

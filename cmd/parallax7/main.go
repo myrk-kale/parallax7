@@ -90,6 +90,7 @@ func run() error {
 
 func runWithTargets(routes map[string]*url.URL) error {
 	port := flag.Int("port", defaultPort, "local gateway port, 0 picks a free port")
+	tunnel := flag.Bool("tunnel", false, "allow encrypted CONNECT tunnels to Grok and Cursor (no Wasm hooks)")
 	configPath := flag.String("config", "", "JSON file that enables WebAssembly extensions")
 	metrics := flag.Duration("metrics", 0, "interval for cumulative module metrics on stderr (0 disables)")
 	wasmDebug := flag.Bool("wasm-debug", false, "forward rate-limited WebAssembly guest stderr")
@@ -149,8 +150,12 @@ func runWithTargets(routes map[string]*url.URL) error {
 
 	base, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
+	handler := gateway.NewLogged(routes, plan, logger)
+	if *tunnel {
+		handler = gateway.WithTunnels(handler, logger)
+	}
 	server := &http.Server{
-		Handler:           gateway.NewLogged(routes, plan, logger),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}

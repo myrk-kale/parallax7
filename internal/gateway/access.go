@@ -13,28 +13,37 @@ import (
 type accessWriter struct {
 	recorder
 	exchange *extension.Exchange
+	hijacked bool
 }
 
-// ReverseProxy writes the 101 directly to the hijacked connection.
+// Upgrades and tunnels write their status directly to the connection.
 func (w *accessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
 	if err == nil {
-		w.status = http.StatusSwitchingProtocols
+		w.hijacked = true
 	}
 	return conn, rw, err
 }
 
-func accessLog(next http.Handler, backends map[string]http.Handler, logger *slog.Logger) http.Handler {
+func accessLog(next http.Handler, logger *slog.Logger, routeName func(*http.Request) string) http.Handler {
+	if logger == nil {
+		return next
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		name, _ := route(r.URL.EscapedPath())
-		if backends[name] == nil {
+		name := routeName(r)
+		if name == "" {
 			name = "unknown"
 		}
 		out := &accessWriter{recorder: recorder{ResponseWriter: w}}
 		completed := false
 		defer func() {
 			status := out.status
+			if out.hijacked && r.Method == http.MethodConnect {
+				status = http.StatusOK
+			} else if out.hijacked {
+				status = http.StatusSwitchingProtocols
+			}
 			level := slog.LevelInfo
 			outcome := "complete"
 			switch {

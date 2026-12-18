@@ -134,9 +134,10 @@ The examples use the default port and POSIX shell syntax. If you change the port
 | --- | --- | --- |
 | [Claude Code](#claude-code) | `/anthropic` | `api.anthropic.com` |
 | [Codex](#codex) | `/chatgpt` or `/openai` | `chatgpt.com` or `api.openai.com` |
-| [OpenCode](#opencode) | `/opencode` | `opencode.ai` |
+| [OpenCode](#opencode) | `/opencode` or `/openrouter` | `opencode.ai` or `openrouter.ai` |
 | [Grok Build](#grok-build) | `/grok` or `/xai` | `cli-chat-proxy.grok.com` or `api.x.ai` |
-| [Antigravity](#antigravity) | `/gemini` | `generativelanguage.googleapis.com` |
+| [Grok Build and Cursor CLI](#grok-build-and-cursor-cli) | HTTPS tunnel (`--tunnel`) | `api2.cursor.sh`, `api3.cursor.sh`, `api2direct.cursor.sh` or `cli-chat-proxy.grok.com` |
+| [Antigravity](#antigravity) | `/cloudcode` or `/gemini` | `daily-cloudcode-pa.googleapis.com` or `generativelanguage.googleapis.com` |
 
 ### Claude Code
 
@@ -165,7 +166,7 @@ codex -c 'openai_base_url="http://127.0.0.1:7878/openai/v1"'
 
 ### OpenCode
 
-Merge the provider entries you use into `opencode.json`. These examples cover Zen and Go with OpenCode 2.5.1.
+Merge the provider entries you use into `opencode.json`. These examples cover Zen, Go and OpenRouter with OpenCode 2.5.1.
 
 ```json
 {
@@ -175,6 +176,9 @@ Merge the provider entries you use into `opencode.json`. These examples cover Ze
     },
     "opencode-go": {
       "settings": { "baseURL": "http://127.0.0.1:7878/opencode/inference/go/openai/v1" }
+    },
+    "openrouter": {
+      "settings": { "baseURL": "http://127.0.0.1:7878/openrouter/api/v1" }
     }
   }
 }
@@ -187,6 +191,37 @@ opencode run --model opencode/big-pickle "Reply with one word."
 opencode run --model opencode-go/kimi-k3 "Reply with one word."
 ```
 
+For OpenRouter, use your saved OpenCode credentials or set `OPENROUTER_API_KEY`.
+
+```sh
+opencode run --model openrouter/deepseek/deepseek-v4.1-flash "Reply with one word."
+```
+
+### Grok Build and Cursor CLI
+
+For account-based access, sign in with the client as usual. Start the CLI gateway with HTTPS tunnels enabled:
+
+```sh
+parallax7 --tunnel
+```
+
+In another terminal, run the command for your client. These examples keep the proxy setting local to one process.
+
+```sh
+HTTPS_PROXY=http://127.0.0.1:7878 grok
+HTTPS_PROXY=http://127.0.0.1:7878 agent
+```
+
+Grok Build 2.0.21 in unified mode uses Cursor hosts. On some installations both commands launch the same unified client. Check `agent --version` to identify yours.
+
+The gateway accepts HTTP CONNECT only for the four hosts in the table on port 443. Other HTTPS destinations receive 403. If your client uses external MCP servers or sign-in services, include their hosts in `NO_PROXY` when they should connect directly. For example:
+
+```sh
+NO_PROXY="${NO_PROXY:+$NO_PROXY,}localhost,127.0.0.1,mcp.example.com" HTTPS_PROXY=http://127.0.0.1:7878 agent
+```
+
+TLS stays between the client and the provider. Wasm hooks cannot inspect, modify or enforce model rules on tunneled traffic. When the connection closes, `CONNECT /cursor 200` or `CONNECT /grok 200` confirms the tunnel opened. Check the client output for the inference result.
+
 ### Grok Build
 
 For managed chat-proxy traffic, set the proxy base URL.
@@ -194,6 +229,8 @@ For managed chat-proxy traffic, set the proxy base URL.
 ```sh
 GROK_CLI_CHAT_PROXY_BASE_URL=http://127.0.0.1:7878/grok/v1 grok
 ```
+
+Grok Build 2.0.21 in unified mode can ignore this setting. Use the [HTTPS tunnel](#grok-build-and-cursor-cli) for that mode.
 
 For requests authenticated with `XAI_API_KEY`, add a custom model to `~/.grok/config.toml` and launch `grok --model parallax`.
 
@@ -207,12 +244,20 @@ api_backend = "responses"
 
 ### Antigravity
 
-Select the Gemini provider and supply `GEMINI_API_KEY` through your environment. This setup uses Gemini API credentials and billing. An Antigravity subscription does not cover these calls.
+For an Antigravity subscription, sign in with Google and point the CLI's Cloud Code endpoint at the gateway. This route uses the same host as Antigravity CLI 1.5.30.
+
+```sh
+CLOUD_CODE_URL=http://127.0.0.1:7878/cloudcode agy
+```
+
+With a Gemini API key, select the Gemini provider and supply `GEMINI_API_KEY` through your environment. This setup uses Gemini API credentials and billing. An Antigravity subscription does not cover these calls.
 
 ```sh
 GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:7878/gemini \
   agy --settings '{"modelProvider":"gemini"}'
 ```
+
+Only requests to the configured endpoint pass through the gateway.
 
 ## Watch traffic
 
@@ -238,6 +283,7 @@ The duration includes streaming time. For WebSockets, the record appears when th
 | Flag | Behavior |
 | --- | --- |
 | `--port 8787` | Override the configured port. Use `0` for a free port. |
+| `--tunnel` | Enable [Grok and Cursor HTTPS tunnels](#grok-build-and-cursor-cli). Disabled by default. |
 | `--config parallax7.json` | Load modules, permissions, limits and an optional readiness file. |
 | `--log-level warn` | Set the minimum severity to `debug`, `info` (default), `warn` or `error`. |
 | `--log-file PATH` | Choose the JSON Lines file. Use `-` for stderr only. |

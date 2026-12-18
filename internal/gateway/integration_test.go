@@ -34,11 +34,17 @@ func TestGatewayHTTPPassthrough(t *testing.T) {
 		{"gemini generate content", "gemini", "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse", `{"contents":[]}`, map[string]string{
 			"x-goog-api-key": "gemini-key",
 		}},
+		{"cloudcode subscription", "cloudcode", "/v1internal:streamGenerateContent?alt=sse", `{"model":"gemini-test"}`, map[string]string{
+			"Authorization": "Bearer oauth-token",
+		}},
 		{"opencode go inference", "opencode", "/inference/go/openai/v1/chat/completions", `{"model":"kimi-k3"}`, map[string]string{
 			"Authorization": "Bearer opencode-key", "x-opencode-session": "session-test",
 		}},
 		{"opencode inference", "opencode", "/inference/openai/v1/chat/completions", `{"model":"big-pickle"}`, map[string]string{
 			"Authorization": "Bearer opencode-key", "x-opencode-session": "session-test",
+		}},
+		{"openrouter chat completions", "openrouter", "/api/v1/chat/completions", `{"model":"deepseek/deepseek-v4.1-flash"}`, map[string]string{
+			"Authorization": "Bearer openrouter-key",
 		}},
 		{"grok chat completions", "grok", "/v1/chat/completions", `{"model":"grok-test"}`, map[string]string{
 			"Authorization": "Bearer grok-key",

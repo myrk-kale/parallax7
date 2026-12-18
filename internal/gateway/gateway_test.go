@@ -97,13 +97,15 @@ func TestUpstreamErrorsAreSafe502(t *testing.T) {
 
 func TestTargets(t *testing.T) {
 	want := map[string]string{
-		"openai":    "https://api.openai.com",
-		"anthropic": "https://api.anthropic.com",
-		"chatgpt":   "https://chatgpt.com",
-		"gemini":    "https://generativelanguage.googleapis.com",
-		"opencode":  "https://opencode.ai",
-		"grok":      "https://cli-chat-proxy.grok.com",
-		"xai":       "https://api.x.ai",
+		"openai":     "https://api.openai.com",
+		"anthropic":  "https://api.anthropic.com",
+		"chatgpt":    "https://chatgpt.com",
+		"gemini":     "https://generativelanguage.googleapis.com",
+		"cloudcode":  "https://daily-cloudcode-pa.googleapis.com",
+		"opencode":   "https://opencode.ai",
+		"openrouter": "https://openrouter.ai",
+		"grok":       "https://cli-chat-proxy.grok.com",
+		"xai":        "https://api.x.ai",
 	}
 	got := DefaultTargets()
 	if len(got) != len(want) {
