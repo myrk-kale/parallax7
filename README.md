@@ -79,10 +79,10 @@ The [installer](packaging/install.sh) detects x86-64 or ARM64 and uses APT, DNF,
 
 ## Go library
 
-From a Go 1.26+ module, add parallax7 as a dependency. Use `@main` until the first release containing the library. Go records the resolved version in your `go.mod`.
+From a Go 1.26+ module, add parallax7 as a dependency. The public handler is available from v0.5.0. Go records the resolved version in your `go.mod`.
 
 ```sh
-go get github.com/myrk-kale/parallax7@main
+go get github.com/myrk-kale/parallax7@latest
 ```
 
 ```go
