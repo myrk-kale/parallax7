@@ -4,9 +4,9 @@
   <p><strong>A local gateway for the AI coding tools you already use.</strong></p>
   <p>Watch inference requests across five CLIs and run your own WebAssembly rules on live traffic.</p>
   <p>
-    <a href="https://github.com/myrk-kale/parallax7/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/myrk-kale/parallax7?color=4636ed"></a>
+    <a href="https://github.com/myrk-kale/parallax7/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/myrk-kale/parallax7?color=5965ed"></a>
     <a href="https://github.com/myrk-kale/parallax7/actions/workflows/ci-release.yml"><img alt="CI and release" src="https://github.com/myrk-kale/parallax7/actions/workflows/ci-release.yml/badge.svg?branch=main"></a>
-    <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-00897b"></a>
+    <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-e95420"></a>
   </p>
   <p>
     <a href="#quick-start">Quick start</a> ·
@@ -77,18 +77,9 @@ You can also put a rule in one place and apply it across clients. For example, a
 
 ## How it works
 
-```mermaid
-flowchart LR
-  A["Coding CLI"] --> B["Local gateway"]
-  B -->|No matching rule| C["HTTPS upstream"]
-  B -->|Matching rule| D["Wasm request hooks"]
-  D -->|Allow| C
-  D -->|Block| A
-  C --> E["Response or stream"]
-  E -->|Direct| A
-  E -->|Matching hooks| F["Wasm response hooks"]
-  F --> A
-```
+<p align="center">
+  <img src="docs/gateway.png" width="480" alt="The CLI sends requests through parallax7 to the provider. Unmatched traffic passes through directly. Matching Wasm hooks can inspect, edit or block requests and responses, including streams.">
+</p>
 
 The first path segment selects a fixed upstream. For example, `POST /openai/v1/responses` becomes `POST https://api.openai.com/v1/responses`. The client keeps its authentication flow and provider protocol.
 
