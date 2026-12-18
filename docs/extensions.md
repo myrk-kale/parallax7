@@ -48,12 +48,25 @@ With `"port": 0` the system picks a free port. The gateway writes `{"address","u
 | `priority` | Lower runs first on the request side and last on the response side. Ties keep file order | 0 |
 | `required` | Mandatory policy: fails closed, cannot write or answer with success, runs first in `beforeSend` | false |
 | `failurePolicy` | `closed` stops the request on a module failure, `open` skips the module and keeps the last valid data | `closed` |
-| `framings` | Streams delivered to `onMessage` and `onStreamEnd`: `sse`, `ndjson`, `websocket`, `chunk` | `sse`, `ndjson`, `websocket` |
+| `framings` | Streams delivered to `onMessage` and `onStreamEnd`: `sse`, `ndjson`, `websocket`, `chunk`, `connect` | `sse`, `ndjson`, `websocket` |
 | `sseEvents` | Only these SSE event types reach the module | all |
 | `capabilities.fetch.hosts` | Hosts (`host` or `host:port`) the module may call | none |
 | `limits.timeoutMs` | Deadline of one hook call | 1000 |
 | `limits.memoryMiB` | Linear memory cap per instance | 128 |
 | `limits.instances` | Instances running calls at the same time | 4 |
+
+### Cursor Connect responses
+
+[Enable the Cursor endpoint](../README.md#cursor-cli-inspection) to inspect `POST /agent.v1.AgentService/Run` on route `cursor`. Every module matching Run must be required, include `onMessage`, opt into `connect` and grant only `response.messages.read`. Scope other modules to their routes. The [allowlisted setup RPCs](../internal/gateway/cursor.go) including key exchange bypass hooks.
+
+The gateway asks for uncompressed `application/connect+proto` responses. It holds each length-prefixed envelope across HTTP/2 frames up to `limits.messageBytes`. Each `onMessage` receives one complete binary Protobuf payload without the five-byte prefix. Read UTF-8 bytes from `message.data.text` or decode `message.data.base64`. The Connect end envelope triggers `onStreamEnd` if configured. Unsupported media types, compression, invalid flags, oversized envelopes and truncation stop delivery.
+
+Decode the version-specific messages in your extension. In the tested CLI, follow `AgentServerMessage.exec_server_message` (field 2), then `ExecServerMessage.shell_args` (2) or `shell_stream_args` (14), then `ShellArgs.command` (1). Decide how to handle other tools and unknown schemas in the module. Use exchange `state` for related messages. Earlier allowed messages cannot be recalled.
+
+- Return `{"op":"continue"}` to deliver the original envelope unchanged.
+- Return `{"op":"abort"}` to withhold that envelope and end the stream with Connect `permission_denied`. A hook failure during inspection ends it with `internal`. Neither path opens a tunnel.
+
+Run `go test ./internal/gateway -run TestCursor` for the local Wasm fixtures. With the standalone client on PATH, `go test -tags cli ./internal/gateway -run TestCLICursor -v` exercises the actual client with a fake key. The fixture matches bytes for testing. Use a Protobuf decoder for production policy.
 
 ### Diagnostics
 
@@ -73,7 +86,7 @@ See the [envelope schema](wasm-contract.schema.json), [benchmarks](benchmarks.md
 | `beforeSend` | `before_send` | Last read-only check before the provider | `continue`, `respond` |
 | `onResponse` | `on_response` | Provider status and headers | `continue`, `replace` status and headers, `respond` |
 | `onResponseBody` | `on_response_body` | Whole non-streaming response body | `continue`, `replace`, `patch`, `respond` |
-| `onMessage` | `on_message` | One SSE event, NDJSON line, WebSocket message or raw chunk, either direction | `continue`, `replace`, `patch`, `drop`, `emit`, `abort` |
+| `onMessage` | `on_message` | One SSE event, NDJSON line, WebSocket message, Cursor Connect payload or raw chunk, either direction | `continue`, `replace`, `patch`, `drop`, `emit`, `abort` |
 | `onStreamEnd` | `on_stream_end` | An HTTP stream ended normally | `continue`, `emit`, `abort` |
 | `onError` | `on_error` | Provider unreachable or a module failed | `continue`, `respond` |
 | `onComplete` | `on_complete` | The exchange completed | observe only |

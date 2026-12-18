@@ -250,6 +250,11 @@ func (e *exchange) upstreamError(w http.ResponseWriter, r *http.Request, err err
 
 func (e *exchange) modifyResponse(res *http.Response) error {
 	ctx, x := e.r.Context(), e.x
+	if e.route.name == "cursor" {
+		if err := checkCursorResponse(res); err != nil {
+			return err
+		}
+	}
 	if res.StatusCode == http.StatusSwitchingProtocols {
 		return e.upgradeResponse(res)
 	}
@@ -272,6 +277,9 @@ func (e *exchange) modifyResponse(res *http.Response) error {
 	}
 	success := res.StatusCode >= 200 && res.StatusCode < 300
 	framing := framingOf(res.Header.Get("Content-Type"))
+	if e.route.name == "cursor" {
+		framing = extension.Connect
+	}
 	whole := framing == ""
 	if whole && !x.NeedsResponseBody() && x.UsesMessages(extension.Response, extension.Chunk) {
 		framing = extension.Chunk

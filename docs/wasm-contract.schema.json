@@ -29,7 +29,7 @@
     "headers":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}},
     "request":{"type":"object","additionalProperties":false,"required":["method","path","headers"],"properties":{"method":{"type":"string"},"path":{"type":"string"},"query":{"type":"string"},"headers":{"$ref":"#/$defs/headers"},"body":{"$ref":"#/$defs/body"}}},
     "response":{"type":"object","additionalProperties":false,"required":["status","headers"],"properties":{"status":{"type":"integer","minimum":100,"maximum":599},"headers":{"$ref":"#/$defs/headers"},"body":{"$ref":"#/$defs/body"}}},
-    "message":{"type":"object","additionalProperties":false,"properties":{"direction":{"enum":["request","response"]},"framing":{"enum":["sse","ndjson","websocket","chunk"]},"seq":{"type":"integer","minimum":0},"data":{"$ref":"#/$defs/body"},"sse":{"$ref":"#/$defs/sse"},"websocket":{"$ref":"#/$defs/websocket"}}},
+    "message":{"type":"object","additionalProperties":false,"properties":{"direction":{"enum":["request","response"]},"framing":{"enum":["sse","ndjson","websocket","chunk","connect"]},"seq":{"type":"integer","minimum":0},"data":{"$ref":"#/$defs/body"},"sse":{"$ref":"#/$defs/sse"},"websocket":{"$ref":"#/$defs/websocket"}}},
     "sse":{"type":"object","additionalProperties":false,"properties":{"event":{"type":"string"},"id":{"type":"string"},"retry":{"type":"integer"}}},
     "websocket":{"type":"object","additionalProperties":false,"required":["type"],"properties":{"type":{"enum":["text","binary"]}}},
     "error":{"type":"object","additionalProperties":false,"required":["kind","message"],"properties":{"kind":{"type":"string"},"message":{"type":"string"},"extension":{"type":"string"}}},

@@ -76,7 +76,13 @@ func startGateway(t *testing.T, routes map[string]string, limits map[string]any,
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(gateway.NewLogged(targets, settings.Plan, slog.New(slog.DiscardHandler)))
+	server := httptest.NewUnstartedServer(gateway.NewLogged(targets, settings.Plan, slog.New(slog.DiscardHandler)))
+	if targets["cursor"] != nil {
+		server.Config.Protocols = new(http.Protocols)
+		server.Config.Protocols.SetHTTP1(true)
+		server.Config.Protocols.SetUnencryptedHTTP2(true)
+	}
+	server.Start()
 	t.Cleanup(func() {
 		server.Close()
 		_ = settings.Plan.Close()

@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 
@@ -48,6 +49,10 @@ func (s *unitStream) Read(p []byte) (int, error) {
 func (s *unitStream) Close() error { return s.src.Close() }
 
 func (s *unitStream) fill() {
+	if s.framing == extension.Connect {
+		s.readConnect()
+		return
+	}
 	n, err := s.src.Read(s.chunk)
 	data := s.chunk[:n]
 	atEOF := errors.Is(err, io.EOF)
@@ -203,4 +208,56 @@ func (s *unitStream) write(msgs []extension.Message, term []byte) {
 			s.out.Write(data)
 		}
 	}
+}
+
+// readConnect holds a whole envelope until all required policies allow it.
+// The end-stream envelope contains protocol metadata, not a protobuf message.
+func (s *unitStream) readConnect() {
+	var prefix [5]byte
+	if _, err := io.ReadFull(s.src, prefix[:]); err != nil {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		s.err = err
+		return
+	}
+	size := int64(binary.BigEndian.Uint32(prefix[1:]))
+	if (prefix[0] != 0 && prefix[0] != 2) || size > int64(s.max) {
+		s.err = errors.New("invalid, compressed or oversized Connect envelope")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(s.src, size))
+	if err != nil {
+		s.err = err
+		return
+	}
+	if int64(len(data)) != size {
+		s.err = io.ErrUnexpectedEOF
+		return
+	}
+	var abort *extension.Aborted
+	var failure *extension.Failure
+	if prefix[0] == 2 {
+		_, abort, failure = s.x.StreamEnd(s.ctx, s.dir, s.framing)
+	} else {
+		s.seq++
+		_, _, abort, failure = s.x.Messages(s.ctx, extension.Message{
+			Direction: s.dir, Framing: s.framing, Seq: s.seq, Data: extension.NewBody(data),
+		})
+	}
+	// Use a terminal Connect error rather than a reset that invites retries.
+	switch {
+	case failure != nil:
+		prefix[0] = 2
+		data = []byte(`{"error":{"code":"internal","message":"required extension failed"}}`)
+	case abort != nil:
+		prefix[0] = 2
+		data = []byte(`{"error":{"code":"permission_denied","message":"blocked by extension"}}`)
+	}
+	if prefix[0] == 2 {
+		binary.BigEndian.PutUint32(prefix[1:], uint32(len(data)))
+		s.err = io.EOF
+	}
+	s.out.Write(prefix[:])
+	s.out.Write(data)
 }

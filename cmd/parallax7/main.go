@@ -90,6 +90,7 @@ func run() error {
 
 func runWithTargets(routes map[string]*url.URL) error {
 	port := flag.Int("port", defaultPort, "local gateway port, 0 picks a free port")
+	inspectCursor := flag.Bool("inspect-cursor", false, "enable the Cursor CLI endpoint with a required Wasm response policy")
 	tunnel := flag.Bool("tunnel", false, "allow encrypted CONNECT tunnels to Grok and Cursor (no Wasm hooks)")
 	configPath := flag.String("config", "", "JSON file that enables WebAssembly extensions")
 	metrics := flag.Duration("metrics", 0, "interval for cumulative module metrics on stderr (0 disables)")
@@ -114,6 +115,12 @@ func runWithTargets(routes map[string]*url.URL) error {
 	portSet := false
 	flag.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
 
+	if *inspectCursor {
+		if *tunnel {
+			return errors.New("--inspect-cursor cannot be combined with --tunnel")
+		}
+		routes["cursor"] = &url.URL{Scheme: "https", Host: "api2.cursor.sh"}
+	}
 	var plan *extension.Plan
 	readyFile := ""
 	if *configPath != "" {
@@ -138,6 +145,11 @@ func runWithTargets(routes map[string]*url.URL) error {
 		}
 	}
 
+	if *inspectCursor {
+		if err := gateway.ValidateCursorPlan(plan); err != nil {
+			return err
+		}
+	}
 	address, err := listenAddress(*port)
 	if err != nil {
 		return err
@@ -158,6 +170,11 @@ func runWithTargets(routes map[string]*url.URL) error {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return base },
+	}
+	if *inspectCursor {
+		server.Protocols = new(http.Protocols)
+		server.Protocols.SetHTTP1(true)
+		server.Protocols.SetUnencryptedHTTP2(true)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

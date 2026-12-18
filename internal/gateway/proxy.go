@@ -64,6 +64,9 @@ func NewLogged(targets map[string]*url.URL, plan *extension.Plan, logger *slog.L
 		if plan != nil {
 			handler = &routeHandler{name: name, target: &upstream, transport: transport, plan: plan, direct: direct, inflight: inflight}
 		}
+		if name == "cursor" {
+			handler = cursorEndpoint(plan, handler, direct)
+		}
 		backends[name] = http.StripPrefix("/"+name, handler)
 	}
 	return accessLog(newRouter(backends), logger, func(r *http.Request) string {

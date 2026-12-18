@@ -5,6 +5,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -161,6 +162,24 @@ func handle(hook string, p, n uint32) uint64 {
 		s := text(m.Data) + "#" + state
 		m.Data = &body{Text: &s}
 		return reply(map[string]any{"op": "replace", "message": m, "state": state})
+	case "denyBytes":
+		data := env.Message.Data
+		value := text(data)
+		if data.Base64 != nil {
+			raw, err := base64.StdEncoding.DecodeString(*data.Base64)
+			if err != nil {
+				panic(err)
+			}
+			value = string(raw)
+		}
+		value = env.State + value
+		if strings.Contains(value, a.Deny) {
+			return reply(map[string]string{"op": "abort"})
+		}
+		if len(value) > len(a.Deny) {
+			value = value[len(value)-len(a.Deny):]
+		}
+		return reply(map[string]string{"op": "continue", "state": value})
 	case "dropEvent":
 		var sse struct{ Event string }
 		_ = json.Unmarshal(env.Message.SSE, &sse)

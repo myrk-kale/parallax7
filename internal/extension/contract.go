@@ -72,12 +72,13 @@ const (
 	NDJSON    Framing = "ndjson"
 	WebSocket Framing = "websocket"
 	Chunk     Framing = "chunk"
+	Connect   Framing = "connect"
 )
 
 // Valid reports whether f is a known framing.
 func (f Framing) Valid() bool {
 	switch f {
-	case SSE, NDJSON, WebSocket, Chunk:
+	case SSE, NDJSON, WebSocket, Chunk, Connect:
 		return true
 	}
 	return false

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -160,6 +161,21 @@ func TestListenAddressRejectsInvalidPort(t *testing.T) {
 	for _, port := range []int{-1, 65536} {
 		if _, err := listenAddress(port); err == nil {
 			t.Errorf("listenAddress(%d) succeeded, want error", port)
+		}
+	}
+}
+
+func TestCursorInspectionStartup(t *testing.T) {
+	originalArgs, originalFlags := os.Args, flag.CommandLine
+	defer func() { os.Args, flag.CommandLine = originalArgs, originalFlags }()
+	for _, tc := range []struct{ arg, want string }{
+		{"--tunnel", "cannot be combined"},
+		{"--port=0", "requires a Wasm policy"},
+	} {
+		flag.CommandLine = flag.NewFlagSet("parallax7", flag.ContinueOnError)
+		os.Args = []string{"parallax7", "--log-file=-", "--inspect-cursor", tc.arg}
+		if err := runWithTargets(map[string]*url.URL{}); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("got %v, expected %s", err, tc.want)
 		}
 	}
 }

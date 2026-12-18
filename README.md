@@ -136,6 +136,7 @@ The examples use the default port and POSIX shell syntax. If you change the port
 | [Codex](#codex) | `/chatgpt` or `/openai` | `chatgpt.com` or `api.openai.com` |
 | [OpenCode](#opencode) | `/opencode` or `/openrouter` | `opencode.ai` or `openrouter.ai` |
 | [Grok Build](#grok-build) | `/grok` or `/xai` | `cli-chat-proxy.grok.com` or `api.x.ai` |
+| [Cursor CLI inspection](#cursor-cli-inspection) | `/cursor` with `--inspect-cursor` | `https://api2.cursor.sh` |
 | [Grok Build and Cursor CLI](#grok-build-and-cursor-cli) | HTTPS tunnel (`--tunnel`) | `api2.cursor.sh`, `api3.cursor.sh`, `api2direct.cursor.sh` or `cli-chat-proxy.grok.com` |
 | [Antigravity](#antigravity) | `/cloudcode` or `/gemini` | `daily-cloudcode-pa.googleapis.com` or `generativelanguage.googleapis.com` |
 
@@ -196,6 +197,39 @@ For OpenRouter, use your saved OpenCode credentials or set `OPENROUTER_API_KEY`.
 ```sh
 opencode run --model openrouter/deepseek/deepseek-v4.1-flash "Reply with one word."
 ```
+
+### Cursor CLI inspection
+
+Use this mode to let a required Wasm policy block a tool call before Cursor receives it. The standalone **Cursor CLI 2026.12.15-99da7c2** on macOS arm64 was tested against a local provider fixture with a dummy `CURSOR_API_KEY`. The test covers key exchange, startup and a denied shell call over HTTP/2 Connect with binary Protobuf. Live credentials, browser sign-in, other versions and the unified Grok client are unverified.
+
+1. Set `CURSOR_API_KEY` in the client environment. Check `cursor-agent --version` and confirm that your organization permits custom endpoints.
+2. Put your [Connect policy](docs/extensions.md#cursor-connect-responses) in `policy.wasm` next to this `parallax7.json`:
+
+```json
+{
+  "version": 1,
+  "extensions": [{
+    "id": "shell-policy",
+    "module": "./policy.wasm",
+    "required": true,
+    "match": {"routes": ["cursor"]},
+    "hooks": ["onMessage"],
+    "framings": ["connect"],
+    "permissions": ["response.messages.read"]
+  }]
+}
+```
+
+Start the gateway, then run the second command in another terminal:
+
+```sh
+parallax7 --inspect-cursor --config parallax7.json
+cursor-agent --endpoint http://127.0.0.1:7878/cursor
+```
+
+The CLI sends credentials and conversation data over plaintext loopback (HTTP/1.1 for setup, h2c for Run). Use a trusted machine, keep loopback out of other proxies, and trust only modules you control. The gateway verifies provider TLS using system roots. No custom CA or TLS interception is needed.
+
+The gateway rejects `--tunnel` alongside inspection and refuses to start without a matching required policy. Unsupported RPCs including RunPoll and RunSSE are rejected. If the client cannot use a custom endpoint, inspection is unavailable. Only calls routed through this endpoint are covered.
 
 ### Grok Build and Cursor CLI
 
@@ -283,6 +317,7 @@ The duration includes streaming time. For WebSockets, the record appears when th
 | Flag | Behavior |
 | --- | --- |
 | `--port 8787` | Override the configured port. Use `0` for a free port. |
+| `--inspect-cursor` | Enable [Cursor CLI inspection](#cursor-cli-inspection) with a required Wasm policy. Disabled by default. |
 | `--tunnel` | Enable [Grok and Cursor HTTPS tunnels](#grok-build-and-cursor-cli). Disabled by default. |
 | `--config parallax7.json` | Load modules, permissions, limits and an optional readiness file. |
 | `--log-level warn` | Set the minimum severity to `debug`, `info` (default), `warn` or `error`. |
