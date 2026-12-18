@@ -17,4 +17,4 @@ ruby -c "$dir/parallax7.rb" && cp "$dir/parallax7.rb" "$TAP/Formula/parallax7.rb
 git -C "$TAP" diff -- Formula/parallax7.rb
 ```
 
-Review the four URLs and hashes, then commit the formula in the tap. Its macOS workflow runs `brew install` and `brew test`. The main repository requires no write token for the tap.
+Review the four URLs and hashes, then commit the formula in the tap. The tap workflow runs on Ubuntu. It verifies the macOS and Linux downloads for Intel and ARM with `brew fetch --all-platforms`, then runs `brew install` and `brew test` on Linux. The macOS executables are cross-compiled on Ubuntu and are not run in CI. The main repository requires no write token for the tap.
