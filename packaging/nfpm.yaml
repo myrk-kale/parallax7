@@ -1,0 +1,16 @@
+name: parallax7
+arch: ARCH
+platform: linux
+version: VERSION
+release: 1
+maintainer: Kale <kalemyrk@gmail.com>
+description: Local inference gateway for AI coding tools with WebAssembly extensions
+homepage: https://github.com/myrk-kale/parallax7
+license: MIT
+contents:
+  - src: parallax7
+    dst: /usr/bin/parallax7
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/licenses/parallax7/LICENSE

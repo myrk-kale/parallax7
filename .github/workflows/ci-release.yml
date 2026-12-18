@@ -1,6 +1,12 @@
 name: CI and release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release to backfill with Linux packages
+        required: true
+        type: string
   push:
     branches: [main]
     tags: ['v*']
@@ -31,7 +37,7 @@ jobs:
         run: go build ./...
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: checks
     runs-on: ubuntu-latest
     permissions:
@@ -44,7 +50,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Download existing archives
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+          gh release download "$TAG" -D "$RUNNER_TEMP/dist" -p '*.zip' -p SHA256SUMS
+          cd "$RUNNER_TEMP/dist"
+          sha256sum -c SHA256SUMS
+          mv SHA256SUMS "$RUNNER_TEMP/original-sums"
       - name: Build release archives
+        if: github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail
@@ -65,8 +83,27 @@ jobs:
             fi
             (cd "$dist" && zip -q "${name}.zip" "$binary" && rm "$binary")
           done
-          (cd "$dist" && shasum -a 256 *.zip > SHA256SUMS)
+      - name: Package and test Linux installations
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz
+          echo "494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15  nfpm_2.49.2_Linux_x86_64.tar.gz" | sha256sum -c -
+          tar -xzf nfpm_2.49.2_Linux_x86_64.tar.gz nfpm
+          cd "$GITHUB_WORKSPACE"
+          PATH="$RUNNER_TEMP:$PATH" packaging/linux.sh "$TAG" "$RUNNER_TEMP/dist"
+          packaging/test-linux.sh "$RUNNER_TEMP/dist"
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" "$RUNNER_TEMP"/dist/*.zip "$RUNNER_TEMP"/dist/SHA256SUMS --verify-tag --generate-notes
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            (cd "$dist" && sha256sum *.deb *.rpm *.apk *.pkg.tar.zst > SHA256SUMS-linux)
+            gh release upload "$TAG" "$dist"/*.{deb,rpm,apk,pkg.tar.zst} "$dist/SHA256SUMS-linux"
+          else
+            (cd "$dist" && sha256sum *.zip *.deb *.rpm *.apk *.pkg.tar.zst > SHA256SUMS)
+            gh release create "$TAG" "$dist"/* --verify-tag --generate-notes
+          fi
