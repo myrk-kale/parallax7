@@ -115,6 +115,25 @@ func TestLoadRejectsMissingExportsAndConflicts(t *testing.T) {
 	}
 }
 
+func TestParseBuiltinExtension(t *testing.T) {
+	f, err := config.Parse([]byte(`{"version":1,"extensions":[{"id":"guard","builtin":"secrets","config":{"action":"redact"}},{"id":"budget","builtin":"compact","config":{"max_tokens":100000}}]}`), routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Extensions) != 2 || f.Extensions[0].Builtin != "secrets" || f.Extensions[1].Builtin != "compact" {
+		t.Fatalf("parsed %+v", f.Extensions)
+	}
+	for name, raw := range map[string]string{
+		"both module and builtin": `{"version":1,"extensions":[{"id":"a","module":"m","builtin":"secrets","hooks":["onRequest"]}]}`,
+		"unknown builtin":         `{"version":1,"extensions":[{"id":"a","builtin":"nope"}]}`,
+		"builtin with sha256":     `{"version":1,"extensions":[{"id":"a","builtin":"secrets","sha256":"` + strings.Repeat("a", 64) + `"}]}`,
+	} {
+		if _, err := config.Parse([]byte(raw), routes); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	f.Add([]byte(`{"version":1,"extensions":[{"id":"a","module":"m","hooks":["onMessage"],"permissions":["response.messages.read"],"framings":["sse"],"sseEvents":["x"]}]}`))
 	f.Add([]byte(`{"version":1,"port":0,"limits":{"bodyBytes":1},"extensions":[{"id":"r","module":"m","required":true,"hooks":["beforeSend"],"permissions":["respond"]}]}`))
@@ -127,7 +146,7 @@ func FuzzParse(f *testing.F) {
 			t.Fatal("accepted another version")
 		}
 		for _, e := range file.Extensions {
-			if e.Module == "" || len(e.Hooks) == 0 {
+			if (e.Module == "" && e.Builtin == "") || (e.Module != "" && len(e.Hooks) == 0) {
 				t.Fatalf("accepted incomplete extension %+v", e)
 			}
 		}

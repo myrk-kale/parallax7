@@ -319,13 +319,61 @@ The duration includes streaming time. For WebSockets, the record appears when th
 | `--port 8787` | Override the configured port. Use `0` for a free port. |
 | `--inspect-cursor` | Enable [Cursor CLI inspection](#cursor-cli-inspection) with a required Wasm policy. Disabled by default. |
 | `--tunnel` | Enable [Grok and Cursor HTTPS tunnels](#grok-build-and-cursor-cli). Disabled by default. |
-| `--config parallax7.json` | Load modules, permissions, limits and an optional readiness file. |
+| `--config parallax7.json` | Load Wasm or built-in extensions, permissions, limits and an optional readiness file. |
+| `--ext name[:k=v,...]` | Enable a [built-in extension](#built-in-extensions-and-presets) with optional inline params (repeatable). |
+| `--ext-param ext.k=v` | Override one parameter on an enabled built-in extension (repeatable). |
+| `--preset name` | Load a built-in, user-saved, or JSON file preset of extensions. |
 | `--log-level warn` | Set the minimum severity to `debug`, `info` (default), `warn` or `error`. |
 | `--log-file PATH` | Choose the JSON Lines file. Use `-` for stderr only. |
 | `--metrics 30s` | Report cumulative module counters every 30 seconds. Off by default. |
 | `--wasm-debug` | Forward rate-limited guest stderr for debugging trusted modules. |
 
 By default the server writes JSON records to stderr and to `parallax7/server.jsonl` under the user cache directory. It rotates at 10 MiB and keeps one backup with the suffix `.1`. Set `PARALLAX7_LOG_FILE` in both terminals or pass the same `--log-file PATH` to the server and viewer. Give each concurrent server a separate file.
+
+## Built-in extensions and presets
+
+Enable ready-to-use extensions directly from the CLI without editing global harness configs or writing a Wasm module. They run through the same extension pipeline and compose with `--config`.
+
+| Extension | Purpose | Key parameters |
+| --- | --- | --- |
+| `compact` | Trigger harness conversation compaction when estimated request tokens reach a limit. | `max_tokens` (default `250000`), `mode` (`error` \| `inject`), `chars_per_token`, `bypass_compaction` |
+| `secrets` | Detect and block or redact `.env` secrets, API tokens, private keys and credentials before sending. | `action` (`block` \| `redact` \| `warn`), `status`, `patterns`, `allow`, `scan_websocket` |
+| `mock` | Intercept requests with deterministic fixtures, `429`/`500` errors and fake SSE streams without spending tokens. | `text`, `status`, `stream`, `sequence`, `delay_ms`, `retry_after`, `fixtures`, `error_rate` |
+| `experiment` | Test system prompt, instruction or model variants and record latency, TTFT, tokens and external eval scores. | `name`, `variants_file`, `models`, `system_variants`, `strategy`, `results_file`, `eval_url` |
+| `prune` | Deduplicate repeated history blocks, strip ANSI, collapse noisy logs and truncate large tool outputs. | `dedupe`, `max_tool_chars`, `max_message_chars`, `keep_recent`, `head_ratio`, `strip_ansi` |
+
+List every extension and all parameters:
+
+```sh
+parallax7 extensions
+parallax7 extensions mock
+```
+
+Activate extensions with inline parameters or `--ext-param`:
+
+```sh
+parallax7 --ext secrets --ext compact:max_tokens=200000 --ext prune:max_tool_chars=6000
+parallax7 --ext mock --ext-param mock.sequence=429,429,200 --ext-param mock.retry_after=1 --ext-param mock.text="Local test OK"
+```
+
+### Presets
+
+Built-in presets bundle common combinations (`safe`, `lean`, `dev`, `test-mock`). You can run a preset, override individual parameters on the fly, or save your own presets under the user config directory (`PARALLAX7_PRESETS_DIR` overrides the location):
+
+```sh
+parallax7 preset list
+parallax7 --preset dev --ext-param compact.max_tokens=180000
+
+parallax7 preset create ci-mock \
+  --description "Deterministic mock with 429 retry test" \
+  --ext mock:retry_after=1 \
+  --ext-param mock.sequence=429,200 \
+  --ext-param mock.text="CI OK"
+
+parallax7 preset show ci-mock
+parallax7 --preset ci-mock
+parallax7 preset delete ci-mock
+```
 
 ## Write a WebAssembly extension
 

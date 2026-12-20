@@ -17,6 +17,7 @@ import (
 
 	"github.com/tetratelabs/wazero"
 
+	"github.com/myrk-kale/parallax7/internal/builtin"
 	"github.com/myrk-kale/parallax7/internal/extension"
 	"github.com/myrk-kale/parallax7/internal/wasm"
 )
@@ -49,10 +50,11 @@ type Limits struct {
 	MaxInFlight  int   `json:"maxInFlight"`
 }
 
-// Extension configures one module.
+// Extension configures one module or built-in extension.
 type Extension struct {
 	ID            string          `json:"id"`
 	Module        string          `json:"module"`
+	Builtin       string          `json:"builtin"`
 	SHA256        string          `json:"sha256"`
 	Priority      int             `json:"priority"`
 	Required      bool            `json:"required"`
@@ -143,8 +145,14 @@ func Parse(data []byte, routes map[string]bool) (*File, error) {
 }
 
 func (e *Extension) validate(routes map[string]bool) error {
-	if e.Module == "" {
-		return errors.New("module is required")
+	if e.Module != "" && e.Builtin != "" {
+		return errors.New("module and builtin cannot both be set")
+	}
+	if e.Module == "" && e.Builtin == "" {
+		return errors.New("module or builtin is required")
+	}
+	if e.Builtin != "" {
+		return e.validateBuiltin(routes)
 	}
 	if e.SHA256 != "" {
 		if b, err := hex.DecodeString(e.SHA256); err != nil || len(b) != sha256.Size {
@@ -206,6 +214,81 @@ func (e *Extension) validate(routes map[string]bool) error {
 	}
 	_, err := e.extension(nil)
 	return err
+}
+
+func (e *Extension) validateBuiltin(routes map[string]bool) error {
+	if _, ok := builtin.Lookup(e.Builtin); !ok {
+		return fmt.Errorf("unknown built-in extension %q", e.Builtin)
+	}
+	if e.SHA256 != "" {
+		return errors.New("sha256 is not supported for built-in extensions")
+	}
+	if e.Capabilities.Fetch != nil {
+		return errors.New("capabilities.fetch is not supported for built-in extensions")
+	}
+	switch e.FailurePolicy {
+	case "", "closed", "open":
+	default:
+		return fmt.Errorf("failurePolicy must be open or closed")
+	}
+	if e.Match != nil {
+		for name, list := range map[string][]string{"routes": e.Match.Routes, "methods": e.Match.Methods, "paths": e.Match.Paths} {
+			if list != nil && len(list) == 0 {
+				return fmt.Errorf("match.%s must not be empty", name)
+			}
+		}
+		for _, r := range e.Match.Routes {
+			if routes != nil && !routes[r] {
+				return fmt.Errorf("unknown route %q", r)
+			}
+		}
+		for _, m := range e.Match.Methods {
+			if !methodPattern.MatchString(m) {
+				return fmt.Errorf("invalid method %q", m)
+			}
+		}
+		for _, p := range e.Match.Paths {
+			if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "?#") {
+				return fmt.Errorf("invalid path %q", p)
+			}
+		}
+	}
+	if e.Config != nil && !json.Valid(e.Config) {
+		return errors.New("config must be valid JSON")
+	}
+	if e.Limits.TimeoutMs < 0 || time.Duration(e.Limits.TimeoutMs)*time.Millisecond > maxTimeout {
+		return fmt.Errorf("limits.timeoutMs must be between 1 and %d", maxTimeout.Milliseconds())
+	}
+	if _, err := e.builtinActivation(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (e *Extension) builtinActivation() (builtin.Activation, error) {
+	act := builtin.Activation{
+		ID:   e.ID,
+		Name: e.Builtin,
+	}
+	if e.Priority != 0 {
+		p := e.Priority
+		act.Priority = &p
+	}
+	if e.FailurePolicy != "" {
+		open := e.FailurePolicy == "open"
+		act.FailOpen = &open
+	}
+	if e.Match != nil && len(e.Match.Routes) > 0 {
+		act.Routes = append([]string(nil), e.Match.Routes...)
+	}
+	if len(e.Config) > 0 {
+		var params map[string]any
+		if err := json.Unmarshal(e.Config, &params); err != nil {
+			return builtin.Activation{}, fmt.Errorf("config for built-in extension must be a JSON object: %w", err)
+		}
+		act.Params = params
+	}
+	return act, nil
 }
 
 // extension converts the configuration into a pipeline participant.
@@ -300,10 +383,13 @@ func Load(ctx context.Context, path string, routes map[string]bool, opts Options
 	if err != nil {
 		return nil, err
 	}
+	if opts.Routes == nil {
+		opts.Routes = routes
+	}
 	return f.Build(ctx, filepath.Dir(path), opts)
 }
 
-// Options tune how modules are loaded.
+// Options tune how modules and built-in extensions are loaded.
 type Options struct {
 	// Logf receives extension failures and module log lines.
 	Logf func(string, ...any)
@@ -311,10 +397,14 @@ type Options struct {
 	WasmDebug bool
 	// Cache shares compiled modules. When nil, Build creates one per plan.
 	Cache wazero.CompilationCache
+	// Routes lists valid route names for built-in extension validation.
+	Routes map[string]bool
+	// Builtins appends CLI/preset built-in extension activations to the plan.
+	Builtins []builtin.Activation
 }
 
-// Build loads the modules of a parsed configuration. Relative module paths
-// are resolved from dir.
+// Build loads the modules and built-in extensions of a parsed configuration.
+// Relative module and fixture paths are resolved from dir.
 func (f *File) Build(ctx context.Context, dir string, opts Options) (*Settings, error) {
 	logf := opts.Logf
 	cache := opts.Cache
@@ -323,7 +413,11 @@ func (f *File) Build(ctx context.Context, dir string, opts Options) (*Settings, 
 		cache = wazero.NewCompilationCache()
 	}
 	var modules []*wasm.Module
+	var closers []func() error
 	closeAll := func() {
+		for _, fn := range closers {
+			_ = fn()
+		}
 		for _, m := range modules {
 			_ = m.Close(context.Background())
 		}
@@ -341,6 +435,34 @@ func (f *File) Build(ctx context.Context, dir string, opts Options) (*Settings, 
 	var list []*extension.Extension
 	for i := range f.Extensions {
 		e := &f.Extensions[i]
+		if e.Builtin != "" {
+			act, err := e.builtinActivation()
+			if err != nil {
+				closeAll()
+				return nil, fmt.Errorf("extension %q: %w", e.ID, err)
+			}
+			x, closer, err := builtin.Build(act, opts.Routes, builtin.Options{Logf: logf, BaseDir: dir})
+			if err != nil {
+				closeAll()
+				return nil, err
+			}
+			if closer != nil {
+				closers = append(closers, closer)
+			}
+			if e.Limits.TimeoutMs > 0 {
+				x.Timeout = time.Duration(e.Limits.TimeoutMs) * time.Millisecond
+			}
+			if e.Match != nil {
+				if e.Match.Methods != nil {
+					x.Match.Methods = set(e.Match.Methods)
+				}
+				if e.Match.Paths != nil {
+					x.Match.Paths = set(e.Match.Paths)
+				}
+			}
+			list = append(list, x)
+			continue
+		}
 		mod, err := e.load(ctx, dir, cache, limits, logf, opts.WasmDebug)
 		if err != nil {
 			closeAll()
@@ -351,6 +473,17 @@ func (f *File) Build(ctx context.Context, dir string, opts Options) (*Settings, 
 		if err != nil {
 			closeAll()
 			return nil, fmt.Errorf("extension %q: %w", e.ID, err)
+		}
+		list = append(list, x)
+	}
+	for _, act := range opts.Builtins {
+		x, closer, err := builtin.Build(act, opts.Routes, builtin.Options{Logf: logf, BaseDir: dir})
+		if err != nil {
+			closeAll()
+			return nil, err
+		}
+		if closer != nil {
+			closers = append(closers, closer)
 		}
 		list = append(list, x)
 	}

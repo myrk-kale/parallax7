@@ -79,11 +79,18 @@ func reportMetrics(logger *slog.Logger, settings *config.Settings, interval time
 }
 
 func run() error {
-	if len(os.Args) > 1 && os.Args[1] == "server" {
-		if len(os.Args) < 3 || os.Args[2] != "logs" {
-			return errors.New("usage: parallax7 server logs [--watch]")
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "server":
+			if len(os.Args) < 3 || os.Args[2] != "logs" {
+				return errors.New("usage: parallax7 server logs [--watch]")
+			}
+			return serverLogs(os.Args[3:])
+		case "extensions", "ext":
+			return extensionsCmd(os.Args[2:], os.Stdout)
+		case "preset", "presets":
+			return presetCmd(os.Args[2:], routeNames(gateway.DefaultTargets()), os.Stdout)
 		}
-		return serverLogs(os.Args[3:])
 	}
 	return runWithTargets(gateway.DefaultTargets())
 }
@@ -92,14 +99,19 @@ func runWithTargets(routes map[string]*url.URL) error {
 	port := flag.Int("port", defaultPort, "local gateway port, 0 picks a free port")
 	inspectCursor := flag.Bool("inspect-cursor", false, "enable the Cursor CLI endpoint with a required Wasm response policy")
 	tunnel := flag.Bool("tunnel", false, "allow encrypted CONNECT tunnels to Grok and Cursor (no Wasm hooks)")
-	configPath := flag.String("config", "", "JSON file that enables WebAssembly extensions")
+	configPath := flag.String("config", "", "JSON file that enables WebAssembly or built-in extensions")
+	presetName := flag.String("preset", "", "named extension preset (built-in, user, or JSON path)")
+	var extSpecs stringListFlag
+	var extParams stringListFlag
+	flag.Var(&extSpecs, "ext", "enable a built-in extension (repeatable, e.g. --ext secrets --ext compact:max_tokens=250000)")
+	flag.Var(&extParams, "ext-param", "set a parameter on an enabled built-in extension (repeatable, e.g. --ext-param mock.status=429)")
 	metrics := flag.Duration("metrics", 0, "interval for cumulative module metrics on stderr (0 disables)")
 	wasmDebug := flag.Bool("wasm-debug", false, "forward rate-limited WebAssembly guest stderr")
 	path := flag.String("log-file", logPath(), "JSON log path (- for stderr only)")
 	var level slog.Level
 	flag.TextVar(&level, "log-level", slog.LevelInfo, "minimum level: debug, info, warn, error")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Usage: parallax7 [flags]\n       parallax7 server logs [--watch] [-n 20] [--json]")
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: parallax7 [flags]\n       parallax7 server logs [--watch] [-n 20] [--json]\n       parallax7 extensions [name]\n       parallax7 preset <list|show|create|delete> [args]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -121,15 +133,30 @@ func runWithTargets(routes map[string]*url.URL) error {
 		}
 		routes["cursor"] = &url.URL{Scheme: "https", Host: "api2.cursor.sh"}
 	}
+	activations, presetPort, err := resolveActivations(*presetName, extSpecs, extParams)
+	if err != nil {
+		return err
+	}
 	var plan *extension.Plan
 	readyFile := ""
-	if *configPath != "" {
+	if *configPath != "" || len(activations) > 0 {
 		// Guest output may include request content. Keep it out of the access file.
 		guestLogger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-		settings, err := config.Load(context.Background(), *configPath, routeNames(routes), config.Options{
+		validRoutes := routeNames(routes)
+		loadOpts := config.Options{
 			Logf:      func(format string, args ...any) { guestLogger.Info(fmt.Sprintf(format, args...)) },
 			WasmDebug: *wasmDebug,
-		})
+			Routes:    validRoutes,
+			Builtins:  activations,
+		}
+		var settings *config.Settings
+		if *configPath != "" {
+			settings, err = config.Load(context.Background(), *configPath, validRoutes, loadOpts)
+		} else {
+			cwd, _ := os.Getwd()
+			f := &config.File{Version: config.Version, Port: presetPort}
+			settings, err = f.Build(context.Background(), cwd, loadOpts)
+		}
 		if err != nil {
 			return err
 		}
@@ -142,6 +169,13 @@ func runWithTargets(routes map[string]*url.URL) error {
 		}
 		if !portSet {
 			*port = settings.Port
+		}
+		if len(activations) > 0 {
+			enabled := make([]string, 0, len(activations))
+			for _, a := range activations {
+				enabled = append(enabled, a.Name)
+			}
+			logger.Info("built-in extensions enabled", "extensions", enabled, "preset", *presetName)
 		}
 	}
 
